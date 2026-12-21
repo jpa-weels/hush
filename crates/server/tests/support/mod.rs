@@ -53,3 +53,23 @@ pub fn dead_udp_addr() -> SocketAddr {
     let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     s.local_addr().unwrap()
 }
+
+use hickory_proto::op::{Message as Msg, MessageType};
+use hickory_proto::rr::RecordType;
+
+/// Sends one query over UDP and returns the parsed response.
+pub async fn query_udp(server: SocketAddr, name: &str, qtype: RecordType) -> Msg {
+    let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let mut m = Msg::new(rand_id(), MessageType::Query, OpCode::Query);
+    m.metadata.recursion_desired = true;
+    m.add_query(Query::query(Name::from_str(name).unwrap(), qtype));
+    sock.send_to(&m.to_vec().unwrap(), server).await.unwrap();
+    let mut buf = [0u8; 4096];
+    let (n, _) = tokio::time::timeout(std::time::Duration::from_secs(5), sock.recv_from(&mut buf)).await.expect("sem resposta").unwrap();
+    Msg::from_vec(&buf[..n]).unwrap()
+}
+
+fn rand_id() -> u16 {
+    static N: AtomicUsize = AtomicUsize::new(1);
+    N.fetch_add(1, Ordering::SeqCst) as u16
+}
