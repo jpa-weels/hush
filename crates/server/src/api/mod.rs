@@ -28,11 +28,15 @@ pub struct ApiState {
     pub(crate) recordings: Mutex<HashMap<u64, (String, i64)>>,
 }
 
+fn new_setup_code() -> String {
+    format!("{:08}", rand::random::<u32>() % 100_000_000)
+}
+
 impl ApiState {
     /// When no admin exists yet, generates and logs a one-time setup code.
     pub async fn new(app: Arc<AppState>) -> anyhow::Result<Arc<ApiState>> {
         let has_user = auth::user_exists(&app.db).await?;
-        let code = (!has_user).then(|| format!("{:08}", rand::random::<u32>() % 100_000_000));
+        let code = (!has_user).then(new_setup_code);
         if let Some(c) = &code {
             tracing::warn!("Código para criar o acesso ao painel: {c}");
         }
@@ -41,6 +45,24 @@ impl ApiState {
 
     pub fn setup_code(&self) -> Option<String> {
         self.setup_code.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Forgotten password, from the tray on the machine itself: removes the
+    /// login and every session, and issues a new setup code.
+    pub async fn reset_access(&self) -> anyhow::Result<String> {
+        self.app
+            .db
+            .call(|c| {
+                c.execute("DELETE FROM sessions", [])?;
+                c.execute("DELETE FROM users", [])?;
+                Ok(())
+            })
+            .await?;
+        let code = new_setup_code();
+        tracing::warn!("Acesso ao painel redefinido. Código para criar o acesso: {code}");
+        *self.setup_code.lock().unwrap_or_else(|e| e.into_inner()) = Some(code.clone());
+        *self.setup_fail.lock().unwrap_or_else(|e| e.into_inner()) = (0, Instant::now());
+        Ok(code)
     }
 
     pub(crate) fn take_setup_code(&self) {

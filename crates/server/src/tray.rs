@@ -9,8 +9,8 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, MessageBoxW, PostQuitMessage, SetTimer, TranslateMessage, MB_ICONERROR,
-    MB_ICONINFORMATION, MB_OK, MSG, SW_SHOWNORMAL, WM_TIMER,
+    DispatchMessageW, GetMessageW, MessageBoxW, PostQuitMessage, SetTimer, TranslateMessage, IDYES, MB_ICONERROR,
+    MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MSG, SW_SHOWNORMAL, WM_TIMER,
 };
 
 use crate::Running;
@@ -27,6 +27,15 @@ fn wide(s: &str) -> Vec<u16> {
 fn message(text: &str, error: bool) {
     let flags = MB_OK | if error { MB_ICONERROR } else { MB_ICONINFORMATION };
     unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(APP).as_ptr(), flags) };
+}
+
+fn confirm(text: &str) -> bool {
+    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(APP).as_ptr(), MB_YESNO | MB_ICONWARNING) == IDYES }
+}
+
+/// Shows the setup code without blocking the tray.
+fn show_code(code: String, intro: &'static str) {
+    std::thread::spawn(move || message(&format!("{intro}\n\nUse este código para criar seu login: {code}"), false));
 }
 
 fn open_url(url: &str) {
@@ -129,6 +138,7 @@ pub fn main() {
     let open = MenuItem::new("Mostrar painel", true, None);
     let toggle = MenuItem::new("Desativar bloqueio", true, None);
     let autostart = CheckMenuItem::new("Iniciar com o Windows", true, autostart_enabled(), None);
+    let reset = MenuItem::new("Redefinir senha do painel…", true, None);
     let quit = MenuItem::new("Sair", true, None);
     let info_panel = MenuItem::new(format!("Painel: {}", running.panel_url), false, None);
     let info_dns = MenuItem::new(format!("DNS para os aparelhos: {dns_ip}"), false, None);
@@ -140,6 +150,7 @@ pub fn main() {
         &info_panel,
         &info_dns,
         &PredefinedMenuItem::separator(),
+        &reset,
         &quit,
     ]);
 
@@ -159,9 +170,7 @@ pub fn main() {
     // First run: there is no login yet, so open the panel and show the code.
     if let Some(code) = running.api.setup_code() {
         open_url(&running.panel_url);
-        std::thread::spawn(move || {
-            message(&format!("Primeiro acesso ao painel.\n\nUse este código para criar seu login: {code}"), false);
-        });
+        show_code(code, "Primeiro acesso ao painel.");
     }
 
     let menu_rx = MenuEvent::receiver();
@@ -200,6 +209,16 @@ pub fn main() {
                 if let Err(e) = set_autostart(want) {
                     autostart.set_checked(!want);
                     message(&format!("Não consegui mudar o início com o Windows: {e}"), true);
+                }
+            } else if ev.id == *reset.id() {
+                if confirm("Esqueceu a senha?\n\nIsso apaga o login do painel e gera um código novo para criar outro. O bloqueio e as configurações continuam iguais.\n\nContinuar?") {
+                    match rt.block_on(running.api.reset_access()) {
+                        Ok(code) => {
+                            open_url(&running.panel_url);
+                            show_code(code, "Acesso ao painel redefinido.");
+                        }
+                        Err(e) => message(&format!("Não consegui redefinir a senha: {e:#}"), true),
+                    }
                 }
             } else if ev.id == *quit.id() {
                 unsafe { PostQuitMessage(0) };

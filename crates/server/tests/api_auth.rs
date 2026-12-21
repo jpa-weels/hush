@@ -135,3 +135,24 @@ async fn change_password() {
     assert_eq!(a.call(Method::POST, "/api/auth/login", Some(new)).await.0, StatusCode::NO_CONTENT);
     assert_eq!(a.call(Method::POST, "/api/auth/password", Some(json!({"current": "x", "new": "yyyyyyyy"}))).await.0, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn reset_access_lets_the_owner_create_a_new_login() {
+    let mut a = api().await;
+    a.login().await;
+    assert!(a.api.setup_code().is_none());
+
+    let code = a.api.reset_access().await.unwrap();
+    assert_eq!(code.len(), 8);
+    assert_eq!(a.api.setup_code().as_deref(), Some(code.as_str()));
+    // The old session no longer opens the panel.
+    assert_eq!(a.call(Method::GET, "/api/auth/me", None).await.0, StatusCode::UNAUTHORIZED);
+    let (_, v, _) = a.call(Method::GET, "/api/auth/status", None).await;
+    assert_eq!(v["setup_needed"], true);
+
+    a.cookie = None;
+    let new = json!({"code": code, "username": "admin", "password": "outra-senha"});
+    assert_eq!(a.call(Method::POST, "/api/auth/setup", Some(new)).await.0, StatusCode::NO_CONTENT);
+    let login = json!({"username": "admin", "password": "outra-senha"});
+    assert_eq!(a.call(Method::POST, "/api/auth/login", Some(login)).await.0, StatusCode::NO_CONTENT);
+}

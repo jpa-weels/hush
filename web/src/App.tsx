@@ -33,6 +33,7 @@ type Auth = { setup_needed: boolean; logged_in: boolean } | null
 export default function App() {
   const [auth, setAuth] = useState<Auth>(null)
   const path = usePath()
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('side-collapsed') === '1')
 
   const check = () => api<Auth>('/auth/status').then(setAuth).catch(() => setAuth({ setup_needed: false, logged_in: false }))
   useEffect(() => {
@@ -50,6 +51,10 @@ export default function App() {
   if (!auth.logged_in) return <><div className="grain" /><AuthScreen setup={auth.setup_needed} onDone={check} /><ToastHost /></>
 
   const page = PAGES.find((p) => p.path === path) ?? PAGES[0]
+  const toggleSide = () => setCollapsed((c) => {
+    localStorage.setItem('side-collapsed', c ? '0' : '1')
+    return !c
+  })
   const logout = async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {})
     check()
@@ -63,21 +68,27 @@ export default function App() {
         <button className="btn btn-ghost" aria-label="Abrir menu" onClick={() => document.body.classList.toggle('menu-open')}>{Icons.menu}</button>
       </div>
       <div className="backdrop" onClick={() => document.body.classList.remove('menu-open')} />
-      <div className="shell">
+      <div className={collapsed ? 'shell collapsed' : 'shell'}>
         <aside className="side">
-          <a className="logo" href="/" onClick={(e) => { e.preventDefault(); navigate('/') }}><Logo />Hush <small>painel</small></a>
+          <a className="logo side-logo" href="/" aria-label="Hush, início" onClick={(e) => { e.preventDefault(); navigate('/') }}><Logo /><span className="label">Hush</span></a>
+          <hr className="side-divider" />
           <nav aria-label="Principal" style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             {PAGES.map((p) => (
               <a key={p.path} href={p.path} className="nav-link" aria-current={p.path === page.path ? 'page' : undefined}
+                title={collapsed ? p.label : undefined}
                 onClick={(e) => { e.preventDefault(); navigate(p.path) }}>
-                {p.icon}{p.label}
+                {p.icon}<span className="label">{p.label}</span>
               </a>
             ))}
           </nav>
           <div className="side-foot">
-            <span>Conectado</span>
-            <button className="btn btn-ghost btn-sm" onClick={logout} aria-label="Sair">{Icons.logout}Sair</button>
+            <span className="label">Conectado</span>
+            <button className="btn btn-ghost btn-sm" onClick={logout} aria-label="Sair" title={collapsed ? 'Sair' : undefined}>{Icons.logout}<span className="label">Sair</span></button>
           </div>
+          <button type="button" className="nav-link side-toggle" onClick={toggleSide} aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'} title={collapsed ? 'Expandir menu' : undefined}>
+            {collapsed ? Icons.sideExpand : Icons.sideCollapse}<span className="label">Recolher menu</span>
+          </button>
         </aside>
         <main className="main" key={page.path}>{page.view()}</main>
       </div>
