@@ -1,0 +1,124 @@
+use std::net::IpAddr;
+use std::time::{Duration, Instant};
+
+use addns::config::Config;
+use addns::db::querylog::{run_retention, LogWriter, QueryEvent};
+use addns::db::repo::{RepoError, RuleKind};
+use addns::db::Db;
+use addns_core::engine::{Action, Reason};
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+fn ev(ts_ms: i64, blocked: bool) -> QueryEvent {
+    QueryEvent {
+        ts_ms,
+        client: "192.168.0.10".parse::<IpAddr>().unwrap(),
+        domain: "example.com".into(),
+        qtype: 1,
+        action: if blocked { Action::Block } else { Action::Allow },
+        reason: if blocked { Reason::ManualBlock } else { Reason::None },
+        upstream: None,
+        elapsed_us: 10,
+        cached: false,
+    }
+}
+
+async fn open() -> (tempfile::TempDir, Db) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("addns.db")).await.unwrap();
+    (dir, db)
+}
+
+#[test]
+fn config_defaults_when_missing() {
+    let c = Config::load(std::path::Path::new("does-not-exist.toml")).unwrap();
+    assert_eq!(c.http_listen.to_string(), "0.0.0.0:3000");
+    assert_eq!(c.dns_listen.len(), 2);
+    assert_eq!(c.dns_listen[0].port(), 53);
+}
+
+#[tokio::test]
+async fn migrations_and_seed() {
+    let (_d, db) = open().await;
+    assert_eq!(db.upstreams_all().await.unwrap().len(), 2);
+    let lists = db.lists_all().await.unwrap();
+    assert_eq!(lists.len(), 3);
+    assert_eq!(lists.iter().filter(|l| l.enabled).count(), 2);
+}
+
+#[tokio::test]
+async fn reopen_does_not_reseed() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("addns.db");
+    drop(Db::open(&p).await.unwrap());
+    let db = Db::open(&p).await.unwrap();
+    assert_eq!(db.lists_all().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn duplicate_rule_rejected() {
+    let (_d, db) = open().await;
+    db.rule_add(RuleKind::Block, "ads.x.com").await.unwrap();
+    let e = db.rule_add(RuleKind::Block, "ads.x.com").await.unwrap_err();
+    assert!(matches!(e, RepoError::Duplicate));
+    assert_eq!(db.rules_all().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn log_batches_and_hourly() {
+    let (_d, db) = open().await;
+    let log = LogWriter::spawn(db.clone(), 50_000);
+    let t = now_ms();
+    for i in 0..2500 {
+        log.send(ev(t, i < 2));
+    }
+    log.flush().await;
+    let (total, hourly_total, hourly_blocked) = db
+        .call(|c| {
+            let total: i64 = c.query_row("SELECT COUNT(*) FROM query_log", [], |r| r.get(0))?;
+            let (ht, hb): (i64, i64) = c.query_row("SELECT SUM(total), SUM(blocked) FROM hourly", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok((total, ht, hb))
+        })
+        .await
+        .unwrap();
+    assert_eq!((total, hourly_total, hourly_blocked), (2500, 2500, 2));
+}
+
+#[tokio::test]
+async fn full_channel_drops_not_blocks() {
+    let (_d, db) = open().await;
+    let raw = db.raw();
+    let guard = raw.lock().unwrap(); // writer cannot reach SQLite
+    let log = LogWriter::spawn(db.clone(), 10);
+    let start = Instant::now();
+    for _ in 0..100 {
+        log.send(ev(now_ms(), false));
+    }
+    assert!(start.elapsed() < Duration::from_millis(50));
+    assert!(log.dropped() >= 80, "dropped {}", log.dropped());
+    drop(guard);
+}
+
+#[tokio::test]
+async fn retention_deletes_old() {
+    let (_d, db) = open().await;
+    let log = LogWriter::spawn(db.clone(), 100);
+    let now = now_ms();
+    log.send(ev(now - 31 * 86_400_000, false));
+    log.send(ev(now, false));
+    log.flush().await;
+    let deleted = run_retention(&db, 30, now).await.unwrap();
+    assert_eq!(deleted, 1);
+}
+
+#[tokio::test]
+async fn subscribers_get_events() {
+    let (_d, db) = open().await;
+    let log = LogWriter::spawn(db.clone(), 100);
+    let mut rx = log.subscribe();
+    log.send(ev(now_ms(), true));
+    let got = tokio::time::timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
+    assert_eq!(got.action, Action::Block);
+}

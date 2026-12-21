@@ -1,0 +1,234 @@
+//! CRUD for lists, rules, upstreams, clients and settings.
+
+use rusqlite::{params, OptionalExtension};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use super::{now_ms, Db};
+use crate::upstream::{UpstreamConfig, UpstreamKind};
+use addns_core::engine::ListId;
+
+#[derive(Debug, thiserror::Error)]
+pub enum RepoError {
+    #[error("duplicado")]
+    Duplicate,
+    #[error("não encontrado")]
+    NotFound,
+    #[error(transparent)]
+    Other(#[from] anyhow::Error),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleKind {
+    Block,
+    Allow,
+}
+
+impl RuleKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            RuleKind::Block => "block",
+            RuleKind::Allow => "allow",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Rule {
+    pub id: i64,
+    pub kind: RuleKind,
+    pub domain: String,
+    pub created: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ListRow {
+    pub id: ListId,
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+    pub rule_count: i64,
+    pub last_updated: Option<i64>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Client {
+    pub ip: String,
+    pub name: Option<String>,
+}
+
+fn is_unique_violation(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation)
+}
+
+impl Db {
+    pub async fn lists_all(&self) -> anyhow::Result<Vec<ListRow>> {
+        self.call(|c| {
+            let mut st = c.prepare("SELECT id, name, url, enabled, rule_count, last_updated, last_error FROM lists ORDER BY id")?;
+            let rows = st.query_map([], |r| {
+                Ok(ListRow {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    url: r.get(2)?,
+                    enabled: r.get(3)?,
+                    rule_count: r.get(4)?,
+                    last_updated: r.get(5)?,
+                    last_error: r.get(6)?,
+                })
+            })?;
+            rows.collect()
+        })
+        .await
+    }
+
+    pub async fn list_get(&self, id: ListId) -> anyhow::Result<Option<ListRow>> {
+        Ok(self.lists_all().await?.into_iter().find(|l| l.id == id))
+    }
+
+    pub async fn list_insert(&self, name: &str, url: &str) -> anyhow::Result<ListId> {
+        let (name, url) = (name.to_string(), url.to_string());
+        self.call(move |c| {
+            c.execute("INSERT INTO lists (name, url, enabled) VALUES (?1, ?2, 1)", params![name, url])?;
+            Ok(c.last_insert_rowid())
+        })
+        .await
+    }
+
+    pub async fn list_set_enabled(&self, id: ListId, enabled: bool) -> anyhow::Result<bool> {
+        self.call(move |c| Ok(c.execute("UPDATE lists SET enabled = ?2 WHERE id = ?1", params![id, enabled])? > 0)).await
+    }
+
+    /// `error = None` marks a successful update (rule_count and last_updated set).
+    pub async fn list_set_status(&self, id: ListId, rule_count: usize, error: Option<String>) -> anyhow::Result<()> {
+        self.call(move |c| {
+            match error {
+                None => c.execute(
+                    "UPDATE lists SET rule_count = ?2, last_updated = ?3, last_error = NULL WHERE id = ?1",
+                    params![id, rule_count as i64, now_ms()],
+                )?,
+                Some(e) => c.execute("UPDATE lists SET last_error = ?2 WHERE id = ?1", params![id, e])?,
+            };
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn list_delete(&self, id: ListId) -> anyhow::Result<bool> {
+        self.call(move |c| Ok(c.execute("DELETE FROM lists WHERE id = ?1", [id])? > 0)).await
+    }
+
+    pub async fn rules_all(&self) -> anyhow::Result<Vec<Rule>> {
+        self.call(|c| {
+            let mut st = c.prepare("SELECT id, kind, domain, created FROM rules ORDER BY created DESC, id DESC")?;
+            let rows = st.query_map([], |r| {
+                let kind: String = r.get(1)?;
+                Ok(Rule {
+                    id: r.get(0)?,
+                    kind: if kind == "allow" { RuleKind::Allow } else { RuleKind::Block },
+                    domain: r.get(2)?,
+                    created: r.get(3)?,
+                })
+            })?;
+            rows.collect()
+        })
+        .await
+    }
+
+    pub async fn rule_add(&self, kind: RuleKind, domain: &str) -> Result<i64, RepoError> {
+        let domain = domain.to_string();
+        let res = self
+            .call(move |c| match c.execute(
+                "INSERT INTO rules (kind, domain, created) VALUES (?1, ?2, ?3)",
+                params![kind.as_str(), domain, now_ms()],
+            ) {
+                Ok(_) => Ok(Ok(c.last_insert_rowid())),
+                Err(e) if is_unique_violation(&e) => Ok(Err(RepoError::Duplicate)),
+                Err(e) => Err(e),
+            })
+            .await?;
+        res
+    }
+
+    pub async fn rule_delete(&self, id: i64) -> anyhow::Result<bool> {
+        self.call(move |c| Ok(c.execute("DELETE FROM rules WHERE id = ?1", [id])? > 0)).await
+    }
+
+    pub async fn rule_delete_by_domain(&self, kind: RuleKind, domain: &str) -> anyhow::Result<bool> {
+        let domain = domain.to_string();
+        self.call(move |c| Ok(c.execute("DELETE FROM rules WHERE kind = ?1 AND domain = ?2", params![kind.as_str(), domain])? > 0))
+            .await
+    }
+
+    pub async fn upstreams_all(&self) -> anyhow::Result<Vec<UpstreamConfig>> {
+        self.call(|c| {
+            let mut st = c.prepare("SELECT name, kind, addr FROM upstreams ORDER BY position")?;
+            let rows = st.query_map([], |r| {
+                let kind: String = r.get(1)?;
+                Ok(UpstreamConfig { name: r.get(0)?, kind: UpstreamKind::parse(&kind).unwrap_or(UpstreamKind::Udp), addr: r.get(2)? })
+            })?;
+            rows.collect()
+        })
+        .await
+    }
+
+    pub async fn upstreams_replace(&self, ups: Vec<UpstreamConfig>) -> anyhow::Result<()> {
+        self.call(move |c| {
+            let tx = c.transaction()?;
+            tx.execute("DELETE FROM upstreams", [])?;
+            for (i, u) in ups.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO upstreams (position, name, kind, addr) VALUES (?1, ?2, ?3, ?4)",
+                    params![i as i64, u.name, u.kind.as_str(), u.addr],
+                )?;
+            }
+            tx.commit()
+        })
+        .await
+    }
+
+    pub async fn clients_all(&self) -> anyhow::Result<Vec<Client>> {
+        self.call(|c| {
+            let mut st = c.prepare("SELECT ip, name FROM clients ORDER BY ip")?;
+            let rows = st.query_map([], |r| Ok(Client { ip: r.get(0)?, name: r.get(1)? }))?;
+            rows.collect()
+        })
+        .await
+    }
+
+    pub async fn client_set_name(&self, ip: &str, name: Option<String>) -> anyhow::Result<()> {
+        let ip = ip.to_string();
+        self.call(move |c| {
+            c.execute(
+                "INSERT INTO clients (ip, name) VALUES (?1, ?2) ON CONFLICT(ip) DO UPDATE SET name = excluded.name",
+                params![ip, name],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn setting_get<T: DeserializeOwned + Send + 'static>(&self, key: &str) -> anyhow::Result<Option<T>> {
+        let key = key.to_string();
+        let raw: Option<String> = self
+            .call(move |c| c.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional())
+            .await?;
+        Ok(match raw {
+            Some(s) => Some(serde_json::from_str(&s)?),
+            None => None,
+        })
+    }
+
+    pub async fn setting_set<T: Serialize>(&self, key: &str, value: &T) -> anyhow::Result<()> {
+        let (key, value) = (key.to_string(), serde_json::to_string(value)?);
+        self.call(move |c| {
+            c.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+}

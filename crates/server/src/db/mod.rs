@@ -1,0 +1,116 @@
+//! SQLite storage. One connection behind a mutex; async access via spawn_blocking.
+
+pub mod querylog;
+pub mod repo;
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use rusqlite::Connection;
+
+#[derive(Clone)]
+pub struct Db {
+    conn: Arc<Mutex<Connection>>,
+}
+
+const MIGRATIONS: &[&str] = &[r#"
+CREATE TABLE lists (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    rule_count INTEGER NOT NULL DEFAULT 0,
+    last_updated INTEGER,
+    last_error TEXT
+);
+CREATE TABLE rules (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('block','allow')),
+    domain TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    UNIQUE (kind, domain)
+);
+CREATE TABLE upstreams (
+    position INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    addr TEXT NOT NULL
+);
+CREATE TABLE clients (ip TEXT PRIMARY KEY, name TEXT);
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE users (username TEXT PRIMARY KEY, pw_hash TEXT NOT NULL);
+CREATE TABLE sessions (token TEXT PRIMARY KEY, username TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE query_log (
+    ts_ms INTEGER NOT NULL,
+    client TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    qtype INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    upstream TEXT,
+    elapsed_us INTEGER NOT NULL,
+    cached INTEGER NOT NULL
+);
+CREATE INDEX query_log_ts ON query_log (ts_ms);
+CREATE INDEX query_log_client_ts ON query_log (client, ts_ms);
+CREATE TABLE hourly (
+    hour_ts INTEGER NOT NULL,
+    client TEXT NOT NULL,
+    total INTEGER NOT NULL DEFAULT 0,
+    blocked INTEGER NOT NULL DEFAULT 0,
+    auto_blocked INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (hour_ts, client)
+);
+INSERT INTO upstreams (position, name, kind, addr) VALUES
+    (0, 'Cloudflare (DoH)', 'doh', 'https://cloudflare-dns.com/dns-query'),
+    (1, 'Quad9 (DoT)', 'dot', 'dns.quad9.net@9.9.9.9:853');
+INSERT INTO lists (name, url, enabled) VALUES
+    ('AdGuard DNS filter', 'https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt', 1),
+    ('OISD small', 'https://small.oisd.nl/', 1),
+    ('StevenBlack hosts', 'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts', 0);
+"#];
+
+impl Db {
+    pub async fn open(path: &Path) -> anyhow::Result<Db> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut conn = Connection::open(path)?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+            tx.commit()?;
+        }
+        Ok(Db { conn: Arc::new(Mutex::new(conn)) })
+    }
+
+    /// Run a closure on the connection in a blocking thread.
+    pub async fn call<F, R>(&self, f: F) -> anyhow::Result<R>
+    where
+        F: FnOnce(&mut Connection) -> rusqlite::Result<R> + Send + 'static,
+        R: Send + 'static,
+    {
+        let conn = self.conn.clone();
+        let r = tokio::task::spawn_blocking(move || {
+            let mut c = conn.lock().unwrap_or_else(|e| e.into_inner());
+            f(&mut c)
+        })
+        .await??;
+        Ok(r)
+    }
+
+    /// Raw handle (tests and maintenance only).
+    pub fn raw(&self) -> Arc<Mutex<Connection>> {
+        self.conn.clone()
+    }
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}

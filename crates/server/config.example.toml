@@ -1,0 +1,6 @@
+# Endereços onde o DNS escuta (porta 53 exige root ou CAP_NET_BIND_SERVICE no Linux)
+dns_listen = ["0.0.0.0:53", "[::]:53"]
+# Painel web
+http_listen = "0.0.0.0:3000"
+# Pasta de dados (banco SQLite e cópia das listas)
+data_dir = "data"
