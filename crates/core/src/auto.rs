@@ -50,11 +50,15 @@ pub fn score(domain: &str, blocked_neighbors: usize) -> u32 {
             inside_hit = true;
         }
     }
-    total += match blocked_neighbors {
-        n if n >= 10 => 40,
-        n if n >= 3 => 20,
-        _ => 0,
-    };
+    // Blocked neighbors only reinforce a name that already looks suspicious:
+    // alone they would flag google.com, whose ad subdomains are in the lists.
+    if total > 0 {
+        total += match blocked_neighbors {
+            n if n >= 10 => 40,
+            n if n >= 3 => 20,
+            _ => 0,
+        };
+    }
     total.min(100)
 }
 
@@ -87,6 +91,14 @@ mod tests {
         assert!(score("adsl.provider.com", 0) < 60);
         assert!(score("roadmap.dev", 0) < 60);
         assert!(score("www.youtube.com", 0) < 60);
+    }
+    #[test]
+    fn neighbors_alone_never_flag_a_clean_name() {
+        // google.com has dozens of blocked subdomains in the lists; that
+        // must not make google.com itself (or www) suspicious.
+        assert_eq!(score("google.com", 50), 0);
+        assert_eq!(score("www.google.com", 50), 0);
+        assert_eq!(score("mail.google.com", 10), 0);
     }
     #[test]
     fn neighbors_push_over() { assert!(score("adsrv.shady.com", 10) >= 60); }
