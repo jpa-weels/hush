@@ -1,0 +1,270 @@
+//! Lists, rules, upstreams, clients, settings and auto-detected domains.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::auth::AuthUser;
+use super::{ApiError, ApiResult, ApiState};
+use crate::db::now_ms;
+use crate::db::repo::{ListRow, RepoError, Rule, RuleKind};
+use crate::state::RuntimeSettings;
+use crate::updater::{list_path, rebuild_engine, update_all, update_list};
+use crate::upstream::{probe, FallbackForwarder, UpstreamConfig, UpstreamKind};
+use addns_core::domain::normalize;
+use addns_core::engine::ListId;
+
+pub const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(2);
+
+fn bad(msg: &str) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, msg)
+}
+
+fn not_found() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "Não encontrado")
+}
+
+// ---- lists ----
+
+pub async fn lists(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<ListRow>>> {
+    Ok(Json(api.app.db.lists_all().await?))
+}
+
+#[derive(Deserialize)]
+pub struct NewList {
+    name: String,
+    url: String,
+}
+
+pub async fn list_add(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<NewList>) -> ApiResult<(StatusCode, Json<ListRow>)> {
+    let name = b.name.trim();
+    let url = b.url.trim();
+    if name.is_empty() {
+        return Err(bad("Dê um nome para a lista"));
+    }
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(bad("O endereço precisa começar com http:// ou https://"));
+    }
+    let id = api.app.db.list_insert(name, url).await?;
+    if update_list(&api.app, id).await.is_ok() {
+        rebuild_engine(&api.app).await?;
+    }
+    let row = api.app.db.list_get(id).await?.ok_or_else(not_found)?;
+    Ok((StatusCode::CREATED, Json(row)))
+}
+
+#[derive(Deserialize)]
+pub struct ListPatch {
+    enabled: bool,
+}
+
+pub async fn list_patch(_: AuthUser, State(api): State<Arc<ApiState>>, Path(id): Path<ListId>, Json(b): Json<ListPatch>) -> ApiResult<StatusCode> {
+    if !api.app.db.list_set_enabled(id, b.enabled).await? {
+        return Err(not_found());
+    }
+    if b.enabled && !list_path(&api.app, id).exists() {
+        let _ = update_list(&api.app, id).await;
+    }
+    rebuild_engine(&api.app).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn list_delete(_: AuthUser, State(api): State<Arc<ApiState>>, Path(id): Path<ListId>) -> ApiResult<StatusCode> {
+    if !api.app.db.list_delete(id).await? {
+        return Err(not_found());
+    }
+    let _ = std::fs::remove_file(list_path(&api.app, id));
+    rebuild_engine(&api.app).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn list_update(_: AuthUser, State(api): State<Arc<ApiState>>, Path(id): Path<ListId>) -> ApiResult<Json<ListRow>> {
+    let r = update_list(&api.app, id).await;
+    if r.is_ok() {
+        rebuild_engine(&api.app).await?;
+    }
+    Ok(Json(api.app.db.list_get(id).await?.ok_or_else(not_found)?))
+}
+
+pub async fn lists_update_all(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<ListRow>>> {
+    update_all(&api.app).await;
+    Ok(Json(api.app.db.lists_all().await?))
+}
+
+// ---- rules ----
+
+pub async fn rules(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<Rule>>> {
+    Ok(Json(api.app.db.rules_all().await?))
+}
+
+#[derive(Deserialize)]
+pub struct NewRule {
+    kind: RuleKind,
+    domain: String,
+}
+
+pub async fn rule_add(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<NewRule>) -> ApiResult<(StatusCode, Json<Value>)> {
+    let domain = normalize(&b.domain).ok_or_else(|| bad("Domínio inválido"))?;
+    let opposite = match b.kind {
+        RuleKind::Block => RuleKind::Allow,
+        RuleKind::Allow => RuleKind::Block,
+    };
+    api.app.db.rule_delete_by_domain(opposite, &domain).await?;
+    let id = match api.app.db.rule_add(b.kind, &domain).await {
+        Ok(id) => id,
+        Err(RepoError::Duplicate) => return Err(ApiError::new(StatusCode::CONFLICT, "Esse domínio já está na lista")),
+        Err(e) => return Err(anyhow::anyhow!(e.to_string()).into()),
+    };
+    rebuild_engine(&api.app).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id, "kind": b.kind, "domain": domain, "created": now_ms() }))))
+}
+
+pub async fn rule_delete(_: AuthUser, State(api): State<Arc<ApiState>>, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    if !api.app.db.rule_delete(id).await? {
+        return Err(not_found());
+    }
+    rebuild_engine(&api.app).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- upstreams ----
+
+pub async fn upstreams(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<UpstreamConfig>>> {
+    Ok(Json(api.app.db.upstreams_all().await?))
+}
+
+pub async fn upstreams_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(ups): Json<Vec<UpstreamConfig>>) -> ApiResult<StatusCode> {
+    let fwd = FallbackForwarder::new(ups.clone(), UPSTREAM_TIMEOUT).map_err(|e| bad(&e.to_string()))?;
+    api.app.db.upstreams_replace(ups).await?;
+    api.app.set_forwarder(Box::new(fwd));
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+pub struct ProbeResult {
+    ok: bool,
+    ms: Option<u32>,
+    error: Option<String>,
+}
+
+pub async fn upstream_test(_: AuthUser, Json(cfg): Json<UpstreamConfig>) -> Json<ProbeResult> {
+    Json(match probe(&cfg).await {
+        Ok(d) => ProbeResult { ok: true, ms: Some(d.as_millis() as u32), error: None },
+        Err(e) => ProbeResult { ok: false, ms: None, error: Some(e) },
+    })
+}
+
+pub async fn upstream_presets(_: AuthUser) -> Json<Vec<UpstreamConfig>> {
+    let p = |name: &str, kind, addr: &str| UpstreamConfig { name: name.into(), kind, addr: addr.into() };
+    use UpstreamKind::*;
+    Json(vec![
+        p("Cloudflare", Udp, "1.1.1.1:53"),
+        p("Cloudflare (DoH)", Doh, "https://cloudflare-dns.com/dns-query@1.1.1.1"),
+        p("Cloudflare (DoT)", Dot, "one.one.one.one@1.1.1.1"),
+        p("Quad9", Udp, "9.9.9.9:53"),
+        p("Quad9 (DoH)", Doh, "https://dns.quad9.net/dns-query@9.9.9.9"),
+        p("Quad9 (DoT)", Dot, "dns.quad9.net@9.9.9.9"),
+        p("Google", Udp, "8.8.8.8:53"),
+        p("Google (DoH)", Doh, "https://dns.google/dns-query@8.8.8.8"),
+        p("Google (DoT)", Dot, "dns.google@8.8.8.8"),
+        p("AdGuard DNS", Udp, "94.140.14.14:53"),
+        p("AdGuard DNS (DoH)", Doh, "https://dns.adguard-dns.com/dns-query@94.140.14.14"),
+        p("AdGuard DNS (DoT)", Dot, "dns.adguard-dns.com@94.140.14.14"),
+    ])
+}
+
+// ---- clients ----
+
+#[derive(Serialize)]
+pub struct ClientOut {
+    ip: String,
+    name: Option<String>,
+}
+
+pub async fn clients(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<ClientOut>>> {
+    let since = now_ms() - 30 * 86_400_000;
+    let rows = api
+        .app
+        .db
+        .call(move |c| {
+            let mut st = c.prepare(
+                "SELECT ip, (SELECT name FROM clients WHERE clients.ip = x.ip) FROM (
+                    SELECT DISTINCT client AS ip FROM hourly WHERE hour_ts >= ?1
+                    UNION SELECT ip FROM clients) x ORDER BY ip",
+            )?;
+            let rows = st.query_map([since], |r| Ok(ClientOut { ip: r.get(0)?, name: r.get(1)? }))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .await?;
+    Ok(Json(rows))
+}
+
+#[derive(Deserialize)]
+pub struct ClientName {
+    name: Option<String>,
+}
+
+pub async fn client_put(_: AuthUser, State(api): State<Arc<ApiState>>, Path(ip): Path<String>, Json(b): Json<ClientName>) -> ApiResult<StatusCode> {
+    let ip: std::net::IpAddr = ip.parse().map_err(|_| bad("IP inválido"))?;
+    let name = b.name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    api.app.db.client_set_name(&ip.to_string(), name).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- settings ----
+
+pub async fn settings(_: AuthUser, State(api): State<Arc<ApiState>>) -> Json<RuntimeSettings> {
+    Json((**api.app.settings.load()).clone())
+}
+
+pub async fn settings_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(s): Json<RuntimeSettings>) -> ApiResult<StatusCode> {
+    if s.allowed_nets.is_empty() {
+        return Err(bad("Informe pelo menos uma faixa de IP permitida"));
+    }
+    if s.rate_limit == 0 || s.retention_days == 0 || s.list_interval_h == 0 {
+        return Err(bad("Os valores precisam ser maiores que zero"));
+    }
+    let auto_changed = api.app.settings.load().auto != s.auto;
+    api.app.db.setting_set("runtime", &s).await?;
+    api.app.settings.store(Arc::new(s));
+    if auto_changed {
+        rebuild_engine(&api.app).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- auto ----
+
+#[derive(Serialize)]
+pub struct AutoRow {
+    domain: String,
+    kind: String,
+    score: i64,
+    count: i64,
+    last_ts: i64,
+}
+
+pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<AutoRow>>> {
+    let since = now_ms() - 7 * 86_400_000;
+    let rows = api
+        .app
+        .db
+        .call(move |c| {
+            let mut st = c.prepare(
+                "SELECT domain, json_extract(reason, '$.kind') AS k, MAX(json_extract(reason, '$.score')), COUNT(*), MAX(ts_ms)
+                 FROM query_log WHERE ts_ms >= ?1 AND json_extract(reason, '$.kind') IN ('auto', 'auto_marked')
+                 GROUP BY domain, k ORDER BY COUNT(*) DESC LIMIT 500",
+            )?;
+            let rows = st.query_map([since], |r| {
+                Ok(AutoRow { domain: r.get(0)?, kind: r.get(1)?, score: r.get(2)?, count: r.get(3)?, last_ts: r.get(4)? })
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .await?;
+    Ok(Json(rows))
+}

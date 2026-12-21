@@ -1,6 +1,7 @@
 //! HTTP API and embedded web panel.
 
 pub mod auth;
+pub mod config_routes;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -9,7 +10,7 @@ use std::time::Instant;
 
 use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use rust_embed::RustEmbed;
 use serde_json::json;
@@ -96,6 +97,19 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/me", get(auth::me))
+        .route("/api/lists", get(config_routes::lists).post(config_routes::list_add))
+        .route("/api/lists/update-all", post(config_routes::lists_update_all))
+        .route("/api/lists/{id}", patch(config_routes::list_patch).delete(config_routes::list_delete))
+        .route("/api/lists/{id}/update", post(config_routes::list_update))
+        .route("/api/rules", get(config_routes::rules).post(config_routes::rule_add))
+        .route("/api/rules/{id}", delete(config_routes::rule_delete))
+        .route("/api/upstreams", get(config_routes::upstreams).put(config_routes::upstreams_put))
+        .route("/api/upstreams/test", post(config_routes::upstream_test))
+        .route("/api/upstreams/presets", get(config_routes::upstream_presets))
+        .route("/api/clients", get(config_routes::clients))
+        .route("/api/clients/{ip}", put(config_routes::client_put))
+        .route("/api/settings", get(config_routes::settings).put(config_routes::settings_put))
+        .route("/api/auto", get(config_routes::auto_list))
         .fallback(static_or_index)
         .with_state(api)
 }
