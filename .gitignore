@@ -4,3 +4,4 @@ web/node_modules/
 web/dist/
 .superpowers/
 deploy/config.toml
+target-win/

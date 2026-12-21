@@ -1,12 +1,19 @@
+// On Windows the program lives in the tray: no console window.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use addns::api::ApiState;
 use addns::config::Config;
 use addns::db::querylog::{run_retention, LogWriter};
 use addns::db::{now_ms, Db};
 use addns::state::{AppState, RuntimeSettings};
 use addns::upstream::FallbackForwarder;
+
+#[cfg(windows)]
+mod tray;
 
 const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -19,18 +26,40 @@ fn config_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("config.toml"))
 }
 
-#[tokio::main]
-async fn main() {
+/// What a running server hands to whoever keeps it alive (console or tray).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Running {
+    pub state: Arc<AppState>,
+    pub api: Arc<ApiState>,
+    /// Address a browser can open, e.g. http://192.168.0.20:3000.
+    pub panel_url: String,
+}
+
+#[cfg(not(windows))]
+fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
-    if let Err(e) = run().await {
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    let result = rt.block_on(async {
+        let running = start().await?;
+        tokio::signal::ctrl_c().await?;
+        tracing::info!("encerrando");
+        running.state.log.flush().await;
+        anyhow::Ok(())
+    });
+    if let Err(e) = result {
         tracing::error!("{e:#}");
         std::process::exit(1);
     }
 }
 
-async fn run() -> anyhow::Result<()> {
+#[cfg(windows)]
+fn main() {
+    tray::main();
+}
+
+pub async fn start() -> anyhow::Result<Running> {
     let config = Config::load(&config_path())?;
     let db = Db::open(&config.data_dir.join("addns.db")).await?;
     let settings: RuntimeSettings = db.setting_get("runtime").await?.unwrap_or_default();
@@ -42,23 +71,20 @@ async fn run() -> anyhow::Result<()> {
     addns::dns::run_dns(state.clone(), &config.dns_listen).await?;
     addns::updater::spawn_scheduler(state.clone());
 
-    let api = addns::api::ApiState::new(state.clone()).await?;
+    let api = ApiState::new(state.clone()).await?;
     let listener = tokio::net::TcpListener::bind(config.http_listen)
         .await
         .map_err(|e| anyhow::anyhow!("Não consegui abrir o painel em {}: {e}", config.http_listen))?;
-    tracing::info!("Painel em http://{}", config.http_listen);
-    let app = addns::api::router(api).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let panel_url = addns::config::panel_url(config.http_listen, addns::config::lan_ip());
+    tracing::info!("Painel em {panel_url}");
+    let app = addns::api::router(api.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {
             tracing::error!("painel parou: {e}");
         }
     });
     spawn_retention(state.clone());
-
-    tokio::signal::ctrl_c().await?;
-    tracing::info!("encerrando");
-    state.log.flush().await;
-    Ok(())
+    Ok(Running { state, api, panel_url })
 }
 
 fn spawn_retention(state: Arc<AppState>) {

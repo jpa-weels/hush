@@ -35,3 +35,11 @@ hickory-proto = "0.26.4"
 http-body-util = "0.1.5"
 tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
+
+[target."cfg(windows)".dependencies]
+tray-icon = "0.28.0"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
+winreg = "0.56.0"
+
+[build-dependencies]
+embed-resource = "3.0.12"
