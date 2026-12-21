@@ -37,8 +37,8 @@ export const Icons = {
 }
 
 export const Logo = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="12" r="9" fill="none" stroke="#fff" strokeWidth="2.2" />
-    <path d="M6 18 18 6" stroke="#e76624" strokeWidth="2.6" strokeLinecap="round" />
+  <svg viewBox="0 0 48 48" aria-hidden="true">
+    <path d="M24 5 39.5 10.5v11.2c0 10.4-6.6 17.4-15.5 21.3C15.1 39.1 8.5 32.1 8.5 21.7V10.5z" fill="#e76624" />
+    <path d="M16.5 30.5 31.5 15.5" stroke="#000" strokeWidth="4.5" strokeLinecap="round" />
   </svg>
 )
