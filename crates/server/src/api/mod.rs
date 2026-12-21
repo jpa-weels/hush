@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod config_routes;
+pub mod stats_routes;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -21,6 +22,8 @@ pub struct ApiState {
     pub app: Arc<AppState>,
     setup_code: Mutex<Option<String>>,
     pub(crate) login_fail: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    /// Active recordings: id -> (client ip, start ts).
+    pub(crate) recordings: Mutex<HashMap<u64, (String, i64)>>,
 }
 
 impl ApiState {
@@ -31,7 +34,7 @@ impl ApiState {
         if let Some(c) = &code {
             tracing::warn!("Código para criar o acesso ao painel: {c}");
         }
-        Ok(Arc::new(ApiState { app, setup_code: Mutex::new(code), login_fail: Mutex::new(HashMap::new()) }))
+        Ok(Arc::new(ApiState { app, setup_code: Mutex::new(code), login_fail: Mutex::new(HashMap::new()), recordings: Mutex::new(HashMap::new()) }))
     }
 
     pub fn setup_code(&self) -> Option<String> {
@@ -110,6 +113,15 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/clients/{ip}", put(config_routes::client_put))
         .route("/api/settings", get(config_routes::settings).put(config_routes::settings_put))
         .route("/api/auto", get(config_routes::auto_list))
+        .route("/api/stats/summary", get(stats_routes::summary))
+        .route("/api/stats/timeseries", get(stats_routes::timeseries))
+        .route("/api/stats/top", get(stats_routes::top))
+        .route("/api/log", get(stats_routes::log))
+        .route("/api/log/live", get(stats_routes::live))
+        .route("/api/sites/search", get(stats_routes::sites_search))
+        .route("/api/sites/domains", get(stats_routes::sites_domains))
+        .route("/api/record/start", post(stats_routes::record_start))
+        .route("/api/record/{id}/stop", post(stats_routes::record_stop))
         .fallback(static_or_index)
         .with_state(api)
 }
