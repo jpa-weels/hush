@@ -22,7 +22,7 @@ pub async fn rebuild_engine(state: &AppState) -> anyhow::Result<()> {
     let lists = state.db.lists_all().await?;
     let rules = state.db.rules_all().await?;
     let auto = state.settings.load().auto;
-    let category_block = crate::categories::engine_input(&crate::categories::enabled(state).await?);
+    let category_block = crate::categories::engine_input(&crate::categories::blocked_now(state).await?);
     let paths: Vec<(ListId, PathBuf)> = lists.iter().filter(|l| l.enabled).map(|l| (l.id, list_path(state, l.id))).collect();
     let engine = tokio::task::spawn_blocking(move || {
         let mut input = EngineInput { auto, category_block, ..Default::default() };

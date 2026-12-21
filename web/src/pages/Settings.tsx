@@ -4,6 +4,14 @@ import { ErrorNote, PageHead, Seg, Switch, toast, useLoad } from '../components/
 import { Icons } from '../icons'
 import { PasswordInput } from './Auth'
 
+const TIMEZONES: [number, string][] = [
+  [-120, 'Fernando de Noronha (UTC-2)'],
+  [-180, 'Brasília (UTC-3)'],
+  [-240, 'Amazonas, Mato Grosso, Rondônia, Roraima (UTC-4)'],
+  [-300, 'Acre (UTC-5)'],
+  [0, 'UTC'],
+]
+
 export function SettingsPage() {
   const { data, error } = useLoad(() => api<Settings>('/settings'))
   const [s, setS] = useState<Settings | null>(null)
@@ -47,6 +55,13 @@ export function SettingsPage() {
           <div className="field">
             <label htmlFor="iv">Atualizar listas a cada (horas)</label>
             <input id="iv" className="input num" type="number" min={1} value={s.list_interval_h} onChange={(e) => setS({ ...s, list_interval_h: num(e.target.value) })} />
+          </div>
+          <div className="field">
+            <label htmlFor="tz">Fuso horário dos horários de Categorias</label>
+            <select id="tz" className="select" value={s.tz_offset_min} onChange={(e) => setS({ ...s, tz_offset_min: Number(e.target.value) })}>
+              {TIMEZONES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            <span className="hint">O bloqueio e a liberação por horário seguem este relógio.</span>
           </div>
         </div>
         <div className="card stack">

@@ -77,14 +77,26 @@ export interface Settings {
   sites_window: [number, number]
   list_interval_h: number
   retention_days: number
+  /** Minutes from UTC for the Categorias schedules (Brasília = -180). */
+  tz_offset_min: number
 }
 export interface SiteHit { site: string; client: string; client_name: string | null; first_ts: number; visits: number }
 export type DomainStatus = 'allowed' | 'blocked_list' | 'blocked_manual' | 'blocked_auto' | 'marked_auto' | 'blocked_ai' | 'allowed_ai'
 export interface SiteDomain { domain: string; registrable: string | null; count: number; status: DomainStatus; known_ad: boolean }
 export type AiCategory = 'ad' | 'tracker' | 'malware' | 'normal' | 'unsure'
 export interface AiVerdict { domain: string; block: boolean; category: AiCategory; reason: string; source: 'auto' | 'recording'; model: string; ts_ms: number }
-export interface CategoryService { id: string; name: string; domains: string[]; list: boolean; enabled: boolean }
-export interface CategoryCard { id: string; name: string; about: string; services: CategoryService[] }
+/** 1 = Monday ... 7 = Sunday. A window that crosses midnight belongs to the day it starts. */
+export interface Schedule { days: number[]; from: string; to: string; action: 'allow' | 'block' }
+export interface CategoryService {
+  id: string; name: string; domains: string[]; list: boolean
+  /** The switch: the normal state. */
+  enabled: boolean
+  /** The switch with the schedules applied, right now. */
+  blocked_now: boolean
+  next_change: { weekday: number; time: string } | null
+  schedules: Schedule[]
+}
+export interface CategoryCard { id: string; name: string; about: string; services: CategoryService[]; schedules: Schedule[] }
 export interface AutoRow {
   domain: string
   kind: 'auto' | 'auto_marked' | 'ai_block' | 'ai_allow'

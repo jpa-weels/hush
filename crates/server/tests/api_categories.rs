@@ -106,3 +106,40 @@ async fn needs_login() {
     let (s, _, _) = a.call(Method::GET, "/api/categories", None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn lunch_schedule_releases_social_networks_and_blocks_again_after() {
+    // Monday 2026-12-21, 12:30 in Brasília (15:30 UTC).
+    addns::categories::set_clock(Some(1_797_865_200_000 + 30 * 60_000));
+    let a = logged().await;
+    let (_, v, _) = a.call(Method::GET, "/api/categories", None).await;
+    let all: Vec<Value> = card(&v, "social")["services"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
+    a.call(Method::PUT, "/api/categories", Some(json!({"services": all, "enabled": true}))).await;
+    let lunch = json!({"target": "social", "schedules": [{"days": [1, 2, 3, 4, 5], "from": "12:00", "to": "13:30", "action": "allow"}]});
+    let (s, _, _) = a.call(Method::PUT, "/api/categories/schedules", Some(lunch)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+
+    assert_eq!(a.api.app.engine.load().decide("www.instagram.com").reason, Reason::None, "liberado no almoço");
+    let (_, v, _) = a.call(Method::GET, "/api/categories", None).await;
+    let insta = service(&v, "instagram");
+    assert_eq!((insta["enabled"].clone(), insta["blocked_now"].clone()), (json!(true), json!(false)));
+    assert_eq!(insta["next_change"]["time"], "13:30");
+    assert_eq!(card(&v, "social")["schedules"][0]["to"], "13:30");
+
+    // 13:31: the window closed.
+    addns::categories::set_clock(Some(1_797_865_200_000 + 91 * 60_000));
+    addns::updater::rebuild_engine(&a.api.app).await.unwrap();
+    assert!(matches!(a.api.app.engine.load().decide("www.instagram.com").reason, Reason::Category { .. }));
+    addns::categories::set_clock(None);
+}
+
+#[tokio::test]
+async fn bad_schedules_are_refused_with_a_message() {
+    let a = logged().await;
+    for (target, from, to) in [("social", "12:00", "12:00"), ("orkut", "12:00", "13:00"), ("nsfw-list", "12:00", "13:00"), ("social", "24:10", "13:00")] {
+        let body = json!({"target": target, "schedules": [{"days": [1], "from": from, "to": to, "action": "allow"}]});
+        let (s, v, _) = a.call(Method::PUT, "/api/categories/schedules", Some(body)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{target} {from}-{to}");
+        assert!(v["error"].as_str().is_some_and(|e| !e.is_empty()), "{v}");
+    }
+}

@@ -83,6 +83,22 @@ button, input, select { font: inherit; color: inherit; }
 .cat-name { font-size: 13.5px; color: var(--text-2); }
 .cat-list li.on .cat-name { color: var(--text); }
 .cat-domains { font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.cat-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+.cat-clock { padding: 0 6px; color: var(--faint); }
+.cat-clock svg { width: 15px; height: 15px; }
+.cat-clock.on { color: var(--accent); }
+.cat-sched-sum { display: flex; gap: 5px; align-items: flex-start; margin: 6px 0 0; font-size: 12px; color: var(--text-2); }
+.cat-sched-sum svg, .cat-now svg { width: 12px; height: 12px; flex: none; margin-top: 2px; }
+.cat-now { display: flex; gap: 5px; font-size: 11.5px; margin-top: 4px; }
+.cat-now.allowed { color: #7db7f5; }
+.cat-now.blocked { color: var(--accent); }
+.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(3px); }
+.modal { width: 100%; max-width: 640px; max-height: calc(100dvh - 40px); overflow: auto; padding: 22px; background: var(--surface-2); }
+.sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 9px; }
+.sched-row input[type="time"] { width: 132px; color-scheme: dark; }
+.day-chips { display: flex; gap: 3px; }
+.day-chips button { width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--border); background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.day-chips button[aria-pressed="true"] { background: rgba(231, 102, 36, 0.18); border-color: rgba(231, 102, 36, 0.6); color: var(--text); }
 .visit-card {
   display: flex; align-items: center; gap: 11px; padding: 10px 14px; border-radius: 9px; cursor: pointer; text-align: left;
   font: inherit; font-size: 13.5px; color: var(--muted); background: var(--surface); border: 1px solid var(--border);

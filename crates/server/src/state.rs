@@ -38,6 +38,8 @@ pub struct RuntimeSettings {
     pub sites_window: (u32, u32),
     pub list_interval_h: u32,
     pub retention_days: u32,
+    /// Local time offset for Regras > Categorias schedules, in minutes (Brasília = -180).
+    pub tz_offset_min: i32,
 }
 
 impl Default for RuntimeSettings {
@@ -51,6 +53,7 @@ impl Default for RuntimeSettings {
             sites_window: (5, 30),
             list_interval_h: 24,
             retention_days: 30,
+            tz_offset_min: -180,
         }
     }
 }

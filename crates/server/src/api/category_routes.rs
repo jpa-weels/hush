@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::auth::AuthUser;
 use super::{ApiError, ApiResult, ApiState};
-use crate::categories::{self, CATALOG};
+use crate::categories::{self, Schedule, CATALOG};
 use crate::state::AppState;
 use crate::updater::{rebuild_engine, update_list};
 
@@ -21,6 +21,9 @@ async fn list_enabled(state: &AppState, url: &str) -> anyhow::Result<bool> {
 
 pub async fn categories(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Value>> {
     let on = categories::enabled(&api.app).await?;
+    let schedules = categories::schedules(&api.app).await?;
+    let now = categories::now_moment(&api.app);
+    let of = |target: &str| -> Vec<&Schedule> { schedules.iter().filter(|s| s.target == target).collect() };
     let mut cards = Vec::new();
     for c in CATALOG {
         let mut services = Vec::new();
@@ -29,9 +32,19 @@ pub async fn categories(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiRes
                 Some((_, url)) => list_enabled(&api.app, url).await?,
                 None => on.contains(s.id),
             };
-            services.push(json!({ "id": s.id, "name": s.name, "domains": s.domains, "list": s.list.is_some(), "enabled": enabled }));
+            let (blocked_now, next) = match s.list {
+                Some(_) => (enabled, None),
+                None => (
+                    categories::blocked_at(&on, &schedules, s.id, now),
+                    categories::next_change(&on, &schedules, s.id, now).map(|m| json!({ "weekday": m.weekday, "time": m.hhmm() })),
+                ),
+            };
+            services.push(json!({
+                "id": s.id, "name": s.name, "domains": s.domains, "list": s.list.is_some(), "enabled": enabled,
+                "blocked_now": blocked_now, "next_change": next, "schedules": of(s.id),
+            }));
         }
-        cards.push(json!({ "id": c.id, "name": c.name, "about": c.about, "services": services }));
+        cards.push(json!({ "id": c.id, "name": c.name, "about": c.about, "services": services, "schedules": of(c.id) }));
     }
     Ok(Json(Value::Array(cards)))
 }
@@ -60,6 +73,42 @@ pub async fn categories_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(
         }
     }
     api.app.db.setting_set("categories", &on).await?;
+    rebuild_engine(&api.app).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct SchedIn {
+    days: Vec<u8>,
+    from: String,
+    to: String,
+    action: categories::SchedAction,
+}
+
+#[derive(Deserialize)]
+pub struct SchedulesPut {
+    target: String,
+    schedules: Vec<SchedIn>,
+}
+
+/// Replaces every window of one card or service.
+pub async fn schedules_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<SchedulesPut>) -> ApiResult<StatusCode> {
+    let mut new = Vec::new();
+    for s in b.schedules {
+        let mut days = s.days;
+        days.sort_unstable();
+        days.dedup();
+        let s = Schedule { target: b.target.clone(), days, from: s.from.trim().to_string(), to: s.to.trim().to_string(), action: s.action };
+        categories::validate(&s).map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))?;
+        new.push(s);
+    }
+    if new.is_empty() && !CATALOG.iter().any(|c| c.id == b.target) && categories::find(&b.target).is_none() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Cartão ou serviço desconhecido"));
+    }
+    let mut all = categories::schedules(&api.app).await?;
+    all.retain(|s| s.target != b.target);
+    all.extend(new);
+    api.app.db.setting_set("schedules", &all).await?;
     rebuild_engine(&api.app).await?;
     Ok(StatusCode::NO_CONTENT)
 }

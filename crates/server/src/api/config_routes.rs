@@ -234,7 +234,8 @@ pub async fn settings_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(s)
     if s.rate_limit == 0 || s.retention_days == 0 || s.list_interval_h == 0 {
         return Err(bad("Os valores precisam ser maiores que zero"));
     }
-    let auto_changed = api.app.settings.load().auto != s.auto;
+    let old = api.app.settings.load();
+    let auto_changed = old.auto != s.auto || old.tz_offset_min != s.tz_offset_min;
     api.app.db.setting_set("runtime", &s).await?;
     api.app.settings.store(Arc::new(s));
     if auto_changed {
