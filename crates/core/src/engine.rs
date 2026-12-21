@@ -192,17 +192,17 @@ mod tests {
     #[test]
     fn auto_block_and_mark() {
         let mut i = input();
-        let d = Engine::build(i.clone()).decide("ads.foo.com");
+        let d = Engine::build(i.clone()).decide("ads.tracking.foo.com");
         assert_eq!(d.action, Action::Block);
         assert!(matches!(d.reason, Reason::Auto { .. }));
 
         i.auto = AutoConfig { mode: AutoMode::MarkOnly, threshold: 60 };
-        let d = Engine::build(i.clone()).decide("ads.foo.com");
+        let d = Engine::build(i.clone()).decide("ads.tracking.foo.com");
         assert_eq!(d.action, Action::Allow);
         assert!(matches!(d.reason, Reason::AutoMarked { .. }));
 
         i.auto = AutoConfig { mode: AutoMode::Off, threshold: 60 };
-        let d = Engine::build(i).decide("ads.foo.com");
+        let d = Engine::build(i).decide("ads.tracking.foo.com");
         assert_eq!((d.action, d.reason), (Action::Allow, Reason::None));
     }
 

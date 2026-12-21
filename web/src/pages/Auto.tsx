@@ -33,7 +33,7 @@ export function AutoPage() {
           <div className="row">
             <div style={{ flex: '1 1 260px' }}>
               <h2 className="section" style={{ marginBottom: 4 }}>Rigor</h2>
-              <p className="dim" style={{ fontSize: 13 }}>Mais rigoroso pega mais, mas erra mais.</p>
+              <p className="dim" style={{ fontSize: 13 }}>No Normal, o nome precisa de dois sinais para bloquear. O Rigoroso bloqueia com um só e erra mais.</p>
             </div>
             <Seg label="Rigor" value={String(s.auto.threshold)} onChange={(t) => save({ ...s, auto: { ...s.auto, threshold: Number(t) } })} options={[['80', 'Leve'], ['60', 'Normal'], ['40', 'Rigoroso']]} />
           </div>

@@ -109,7 +109,7 @@ async fn recording_collects_between_start_stop() {
     assert_eq!(s, StatusCode::OK);
     let id = v["id"].as_u64().unwrap();
     let t = now_ms();
-    push(&a, vec![ev("192.168.0.10", "a.com", t, false), ev("192.168.0.20", "b.com", t, false), ev("192.168.0.10", "a.com", t + 1, false)]).await;
+    push(&a, vec![ev("192.168.0.10", "a.com", t, false), ev("192.168.0.20", "b.com", t, false), ev("192.168.0.10", "a.com", t, false)]).await;
     let (s, v, _) = a.call(Method::POST, &format!("/api/record/{id}/stop"), None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(domains(&v), vec!["a.com"]);

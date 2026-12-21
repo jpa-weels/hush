@@ -34,7 +34,7 @@ export function AuthScreen({ setup, onDone }: { setup: boolean; onDone: () => vo
           {setup ? <>Seu DNS, <em>sem anúncios</em></> : <>Bem-vindo <em>de volta</em></>}
         </h1>
         <p className="lede appear" style={{ '--d': '0.16s' } as React.CSSProperties}>
-          {setup ? 'Crie o acesso ao painel. O código de 6 dígitos aparece no terminal do servidor.' : 'Entre para ver o que está sendo bloqueado na sua rede.'}
+          {setup ? 'Crie o acesso ao painel. O código de 8 dígitos aparece no terminal do servidor.' : 'Entre para ver o que está sendo bloqueado na sua rede.'}
         </p>
         <form onSubmit={submit} className="appear" style={{ '--d': '0.24s' } as React.CSSProperties}>
           {setup && (

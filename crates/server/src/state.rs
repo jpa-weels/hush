@@ -112,6 +112,8 @@ pub struct AppState {
     pub settings: ArcSwap<RuntimeSettings>,
     pub metrics: Metrics,
     pub data_dir: PathBuf,
+    /// Serializes engine rebuilds so a slower, older rebuild never overwrites a newer one.
+    pub rebuild_lock: tokio::sync::Mutex<()>,
 }
 
 impl AppState {
@@ -126,6 +128,7 @@ impl AppState {
             settings: ArcSwap::from_pointee(settings),
             metrics: Metrics::default(),
             data_dir,
+            rebuild_lock: tokio::sync::Mutex::new(()),
         }
     }
 

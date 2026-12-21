@@ -29,13 +29,21 @@ const WHOLE: &[&str] = &[
 const INSIDE: &[&str] = &["ads", "track", "telemetry", "analytics"];
 
 /// Score 0..=100; higher means more likely an ad/tracker domain.
+/// One word alone stays below the default threshold (60): blocking needs a
+/// second signal (another word, or blocked neighbors). The public suffix
+/// (`.ad`, `.com.br`) is never scored.
 pub fn score(domain: &str, blocked_neighbors: usize) -> u32 {
+    let labels = match psl::suffix_str(domain) {
+        Some(sfx) if sfx.len() < domain.len() => &domain[..domain.len() - sfx.len() - 1],
+        Some(_) => "",
+        None => domain,
+    };
     let mut total: u32 = 0;
     let mut whole_hits = 0;
     let mut inside_hit = false;
-    for token in domain.split(['.', '-']) {
+    for token in labels.split(['.', '-']) {
         if WHOLE.contains(&token) {
-            total += if whole_hits == 0 { 60 } else { 20 };
+            total += if whole_hits == 0 { 45 } else { 20 };
             whole_hits += 1;
         } else if !inside_hit && INSIDE.iter().any(|p| token.contains(p)) {
             total += 25;
@@ -55,9 +63,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn whole_label_scores_high() { assert!(score("ads.example.com", 0) >= 60); }
+    fn single_word_is_only_suspicious() {
+        assert!((40..60).contains(&score("ads.example.com", 0)));
+        assert!((40..60).contains(&score("ad-server.foo.net", 0)));
+        assert!(score("stats.nba.com", 0) < 60);
+        assert!(score("track.aftership.com", 0) < 60);
+        assert!(score("analytics.google.com", 0) < 60);
+    }
     #[test]
-    fn hyphen_label() { assert!(score("ad-server.foo.net", 0) >= 60); }
+    fn two_signals_block() {
+        assert!(score("ads.tracking.example.com", 0) >= 60);
+        assert!(score("pixel-ads.foo.net", 0) >= 60);
+        assert!(score("ads.shady.com", 3) >= 60);
+    }
+    #[test]
+    fn public_suffix_not_scored() {
+        assert_eq!(score("govern.ad", 0), 0);
+        assert_eq!(score("www.govern.ad", 0), 0);
+    }
     #[test]
     fn not_inside_words() {
         assert!(score("uploads.example.com", 0) < 60);

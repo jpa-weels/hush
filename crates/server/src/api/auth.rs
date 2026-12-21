@@ -23,6 +23,17 @@ const COOKIE: &str = "addns_session";
 const SESSION_DAYS: i64 = 30;
 const MAX_FAILS: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(30);
+const SETUP_MAX_FAILS: u32 = 10;
+const SETUP_LOCKOUT: Duration = Duration::from_secs(60);
+
+/// Argon2 is slow and memory hungry on purpose: run it off the async workers,
+/// at most two at a time, so a login flood never starves DNS.
+static HASH_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+async fn hashing<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> anyhow::Result<T> {
+    let _slot = HASH_SLOTS.acquire().await?;
+    Ok(tokio::task::spawn_blocking(f).await?)
+}
 
 pub async fn user_exists(db: &Db) -> anyhow::Result<bool> {
     db.call(|c| c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get::<_, i64>(0)).map(|n| n > 0)).await
@@ -81,8 +92,18 @@ pub async fn setup(State(api): State<Arc<ApiState>>, Json(b): Json<SetupBody>) -
     if user_exists(&api.app.db).await? {
         return Err(ApiError::new(StatusCode::CONFLICT, "O acesso já foi criado"));
     }
-    if api.setup_code().as_deref() != Some(b.code.trim()) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "Código errado. Veja o código no log do servidor"));
+    {
+        let mut fails = api.setup_fail.lock().unwrap_or_else(|e| e.into_inner());
+        if fails.1.elapsed() >= SETUP_LOCKOUT {
+            fails.0 = 0;
+        }
+        if fails.0 >= SETUP_MAX_FAILS {
+            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Muitas tentativas. Espere 1 minuto"));
+        }
+        if api.setup_code().as_deref() != Some(b.code.trim()) {
+            *fails = (fails.0 + 1, Instant::now());
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "Código errado. Veja o código no log do servidor"));
+        }
     }
     let username = b.username.trim().to_string();
     if username.is_empty() {
@@ -91,10 +112,10 @@ pub async fn setup(State(api): State<Arc<ApiState>>, Json(b): Json<SetupBody>) -
     if b.password.chars().count() < 8 {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "A senha precisa ter pelo menos 8 caracteres"));
     }
-    let hash = Argon2::default()
-        .hash_password(b.password.as_bytes())
-        .map_err(|e| anyhow::anyhow!("hash: {e}"))?
-        .to_string();
+    let password = b.password;
+    let hash = hashing(move || Argon2::default().hash_password(password.as_bytes()).map(|h| h.to_string()))
+        .await?
+        .map_err(|e| anyhow::anyhow!("hash: {e}"))?;
     api.app.db.call(move |c| c.execute("INSERT INTO users (username, pw_hash) VALUES (?1, ?2)", params![username, hash])).await?;
     api.take_setup_code();
     Ok(StatusCode::NO_CONTENT)
@@ -116,13 +137,18 @@ pub async fn login(
     Json(b): Json<LoginBody>,
 ) -> ApiResult<impl IntoResponse> {
     let ip = client_ip(&ci);
+    // Count the attempt before checking the password, so parallel requests
+    // cannot all slip past the limit. A correct password clears it.
     {
-        let fails = api.login_fail.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((n, last)) = fails.get(&ip) {
-            if *n >= MAX_FAILS && last.elapsed() < LOCKOUT {
-                return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Muitas tentativas. Espere 30 segundos"));
-            }
+        let mut fails = api.login_fail.lock().unwrap_or_else(|e| e.into_inner());
+        let e = fails.entry(ip).or_insert((0, Instant::now()));
+        if e.1.elapsed() >= LOCKOUT {
+            e.0 = 0;
         }
+        if e.0 >= MAX_FAILS {
+            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Muitas tentativas. Espere 30 segundos"));
+        }
+        *e = (e.0 + 1, Instant::now());
     }
     let username = b.username.trim().to_string();
     let u = username.clone();
@@ -131,16 +157,12 @@ pub async fn login(
         .db
         .call(move |c| c.query_row("SELECT pw_hash FROM users WHERE username = ?1", [u], |r| r.get(0)).optional())
         .await?;
-    let ok = hash
-        .and_then(|h| PasswordHash::new(&h).ok().map(|p| Argon2::default().verify_password(b.password.as_bytes(), &p).is_ok()))
-        .unwrap_or(false);
+    let password = b.password;
+    let ok = match hash {
+        Some(h) => hashing(move || PasswordHash::new(&h).map(|p| Argon2::default().verify_password(password.as_bytes(), &p).is_ok()).unwrap_or(false)).await?,
+        None => false,
+    };
     if !ok {
-        let mut fails = api.login_fail.lock().unwrap_or_else(|e| e.into_inner());
-        let e = fails.entry(ip).or_insert((0, Instant::now()));
-        if e.1.elapsed() >= LOCKOUT {
-            e.0 = 0;
-        }
-        *e = (e.0 + 1, Instant::now());
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Usuário ou senha errados"));
     }
     api.login_fail.lock().unwrap_or_else(|e| e.into_inner()).remove(&ip);

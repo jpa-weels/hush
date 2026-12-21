@@ -22,6 +22,8 @@ pub struct ApiState {
     pub app: Arc<AppState>,
     setup_code: Mutex<Option<String>>,
     pub(crate) login_fail: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    /// Wrong setup codes (all clients together) and when the last one came.
+    pub(crate) setup_fail: Mutex<(u32, Instant)>,
     /// Active recordings: id -> (client ip, start ts).
     pub(crate) recordings: Mutex<HashMap<u64, (String, i64)>>,
 }
@@ -30,11 +32,11 @@ impl ApiState {
     /// When no admin exists yet, generates and logs a one-time setup code.
     pub async fn new(app: Arc<AppState>) -> anyhow::Result<Arc<ApiState>> {
         let has_user = auth::user_exists(&app.db).await?;
-        let code = (!has_user).then(|| format!("{:06}", rand::random::<u32>() % 1_000_000));
+        let code = (!has_user).then(|| format!("{:08}", rand::random::<u32>() % 100_000_000));
         if let Some(c) = &code {
             tracing::warn!("Código para criar o acesso ao painel: {c}");
         }
-        Ok(Arc::new(ApiState { app, setup_code: Mutex::new(code), login_fail: Mutex::new(HashMap::new()), recordings: Mutex::new(HashMap::new()) }))
+        Ok(Arc::new(ApiState { app, setup_code: Mutex::new(code), login_fail: Mutex::new(HashMap::new()), setup_fail: Mutex::new((0, Instant::now())), recordings: Mutex::new(HashMap::new()) }))
     }
 
     pub fn setup_code(&self) -> Option<String> {

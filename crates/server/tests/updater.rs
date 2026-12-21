@@ -3,6 +3,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use addns::db::querylog::LogWriter;
+use addns::db::repo::RuleKind;
 use addns::db::Db;
 use addns::state::{AppState, RuntimeSettings};
 use addns::updater::{rebuild_engine, update_list};
@@ -98,4 +99,25 @@ async fn disabled_list_not_applied_and_manual_rules_are() {
     let e = st.engine.load();
     assert_eq!(e.decide("x.t.com").action, Action::Allow);
     assert_eq!(e.decide("manual.com").reason, Reason::ManualBlock);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_rebuilds_keep_every_rule() {
+    for round in 0..5 {
+        let (_d, st) = state().await;
+        let mut tasks = Vec::new();
+        for n in 0..30 {
+            let st = st.clone();
+            tasks.push(tokio::spawn(async move {
+                st.db.rule_add(RuleKind::Block, &format!("r{n}.x{round}.com")).await.unwrap();
+                rebuild_engine(&st).await.unwrap();
+            }));
+        }
+        for t in tasks {
+            t.await.unwrap();
+        }
+        let e = st.engine.load();
+        let missing: Vec<_> = (0..30).filter(|n| e.decide(&format!("r{n}.x{round}.com")).action != Action::Block).collect();
+        assert!(missing.is_empty(), "rodada {round}: regras perdidas {missing:?}");
+    }
 }

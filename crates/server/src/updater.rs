@@ -18,6 +18,7 @@ pub fn list_path(state: &AppState, id: ListId) -> PathBuf {
 
 /// Rebuilds the engine from enabled lists on disk, manual rules and auto settings.
 pub async fn rebuild_engine(state: &AppState) -> anyhow::Result<()> {
+    let _guard = state.rebuild_lock.lock().await;
     let lists = state.db.lists_all().await?;
     let rules = state.db.rules_all().await?;
     let auto = state.settings.load().auto;

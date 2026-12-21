@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use addns::db::querylog::LogWriter;
 use addns::db::Db;
-use addns::dns::run_dns;
+use addns::dns::{ipv6_unavailable, run_dns};
 use addns::state::{AppState, BlockingMode, RuntimeSettings};
 use addns::upstream::{Answer, ForwardError, Forwarder};
 use addns_core::engine::{Engine, EngineInput};
@@ -111,6 +111,35 @@ async fn cname_to_blocked_is_blocked() {
     assert_eq!(ip_of(&r.answers[0]), IpAddr::V4(Ipv4Addr::UNSPECIFIED));
     let ev = rx.recv().await.unwrap();
     assert!(matches!(ev.reason, addns_core::engine::Reason::Cname { ref target } if target == "t.tracker.net"));
+}
+
+#[tokio::test]
+async fn manual_allow_skips_cname_block() {
+    let input = EngineInput {
+        lists: vec![(1, ParsedList { block: vec!["tracker.net".into()], allow: vec![], ignored: 0 })],
+        manual_allow: vec!["www.site.com".into()],
+        ..Default::default()
+    };
+    let recs = vec![cname("www.site.com.", "t.tracker.net.", 300), a("t.tracker.net.", [5, 6, 7, 8], 300)];
+    let s = setup(recs, false, RuntimeSettings::default(), input).await;
+    let mut rx = s.state.log.subscribe();
+    let r = query_udp(s.addr, "www.site.com.", RecordType::A).await;
+    assert_eq!(r.answers.len(), 2);
+    assert_eq!(ip_of(&r.answers[1]), IpAddr::V4(Ipv4Addr::new(5, 6, 7, 8)));
+    let ev = rx.recv().await.unwrap();
+    assert_eq!(ev.reason, addns_core::engine::Reason::ManualAllow);
+}
+
+#[test]
+fn ipv6_unavailable_is_skipped_but_real_errors_are_not() {
+    use std::io::{Error, ErrorKind};
+    let v6: SocketAddr = "[::]:53".parse().unwrap();
+    let v4: SocketAddr = "0.0.0.0:53".parse().unwrap();
+    assert!(ipv6_unavailable(v6, &Error::from_raw_os_error(97)));
+    assert!(ipv6_unavailable(v6, &Error::from(ErrorKind::AddrNotAvailable)));
+    assert!(!ipv6_unavailable(v6, &Error::from(ErrorKind::AddrInUse)));
+    assert!(!ipv6_unavailable(v6, &Error::from(ErrorKind::PermissionDenied)));
+    assert!(!ipv6_unavailable(v4, &Error::from_raw_os_error(97)));
 }
 
 #[tokio::test]

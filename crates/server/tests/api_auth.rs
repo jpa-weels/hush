@@ -64,3 +64,41 @@ async fn lockout_after_five_failures() {
     let (s, _, _) = a.call(Method::POST, "/api/auth/login", Some(json!({"username": "admin", "password": "senha-forte"}))).await;
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn parallel_failures_cannot_bypass_lockout() {
+    use axum::body::Body;
+    use axum::http::{header, Request};
+    use tower::ServiceExt;
+    let mut a = api().await;
+    a.login().await;
+    let mut tasks = Vec::new();
+    for _ in 0..12 {
+        let app = a.app.clone();
+        tasks.push(tokio::spawn(async move {
+            let body = json!({"username": "admin", "password": "errada"}).to_string();
+            let req = Request::builder().method(Method::POST).uri("/api/auth/login").header(header::CONTENT_TYPE, "application/json").body(Body::from(body)).unwrap();
+            app.oneshot(req).await.unwrap().status()
+        }));
+    }
+    let mut unauthorized = 0;
+    for t in tasks {
+        if t.await.unwrap() == StatusCode::UNAUTHORIZED {
+            unauthorized += 1;
+        }
+    }
+    assert!(unauthorized <= 5, "{unauthorized} tentativas passaram do limite");
+}
+
+#[tokio::test]
+async fn setup_code_locks_after_ten_wrong_tries() {
+    let a = api().await;
+    let code = a.api.setup_code().unwrap();
+    assert_eq!(code.len(), 8);
+    for _ in 0..10 {
+        let bad = json!({"code": "00000000x", "username": "admin", "password": "senha-forte"});
+        assert_eq!(a.call(Method::POST, "/api/auth/setup", Some(bad)).await.0, StatusCode::FORBIDDEN);
+    }
+    let ok = json!({"code": code, "username": "admin", "password": "senha-forte"});
+    assert_eq!(a.call(Method::POST, "/api/auth/setup", Some(ok)).await.0, StatusCode::TOO_MANY_REQUESTS);
+}

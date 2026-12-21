@@ -75,6 +75,7 @@ pub fn parse_list(text: &str) -> ParsedList {
 
 /// Plain domain line: reject anything that looks like a URL/path pattern.
 fn plain_domain(s: &str) -> Option<String> {
+    let s = s.strip_prefix("*.").unwrap_or(s);
     if s.contains(['/', '*', '^', '$', '|', ':', '<', '>']) {
         return None;
     }
@@ -97,6 +98,13 @@ fn parse_adblock(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wildcard_plain_lines() {
+        let p = parse_list("*.doubleclick.net\n*.a.b.com\n");
+        assert_eq!(p.block, vec!["doubleclick.net", "a.b.com"]);
+        assert_eq!(p.ignored, 0);
+    }
 
     #[test]
     fn parses_formats() {

@@ -30,7 +30,14 @@ pub async fn run_dns(state: Arc<AppState>, addrs: &[SocketAddr]) -> anyhow::Resu
                 addr.ip()
             )
         };
-        let udp = bind_udp(*addr).map_err(bind_err)?;
+        let udp = match bind_udp(*addr) {
+            Ok(u) => u,
+            Err(e) if ipv6_unavailable(*addr, &e) => {
+                tracing::warn!("IPv6 indisponível neste servidor, ignorando {addr}");
+                continue;
+            }
+            Err(e) => return Err(bind_err(e)),
+        };
         let local = udp.local_addr()?;
         let tcp = bind_tcp(local).map_err(bind_err)?;
         tokio::spawn(serve_udp(state.clone(), Arc::new(udp)));
@@ -38,7 +45,18 @@ pub async fn run_dns(state: Arc<AppState>, addrs: &[SocketAddr]) -> anyhow::Resu
         tracing::info!("DNS escutando em {local} (UDP e TCP)");
         bound.push(local);
     }
+    if bound.is_empty() {
+        anyhow::bail!("Nenhum endereço de DNS pôde ser aberto");
+    }
     Ok(bound)
+}
+
+/// True when an IPv6 listener failed only because the host has no IPv6
+/// (kernel booted with ipv6.disable=1, or IPv6 off on every interface).
+/// Port in use and missing permission are real errors and still stop the boot.
+pub fn ipv6_unavailable(addr: SocketAddr, e: &std::io::Error) -> bool {
+    const EAFNOSUPPORT: i32 = 97;
+    addr.is_ipv6() && (e.raw_os_error() == Some(EAFNOSUPPORT) || e.kind() == std::io::ErrorKind::AddrNotAvailable)
 }
 
 fn socket_for(addr: SocketAddr, ty: Type, proto: Protocol) -> std::io::Result<Socket> {
@@ -220,10 +238,13 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
         match answer {
             Ok(a) => {
                 ev.upstream = Some(a.upstream.clone());
+                // A domain the user (or a list exception) released stays released,
+                // even when its CNAME points at a blocked name.
+                let released = matches!(decision.reason, Reason::ManualAllow | Reason::ListException { .. });
                 let cname_hit = a.records.iter().find_map(|r| match &r.data {
                     RData::CNAME(c) => {
                         let target = domain_of(&c.0);
-                        engine.blocked_by_rules(&target).then_some(target)
+                        (!released && engine.blocked_by_rules(&target)).then_some(target)
                     }
                     _ => None,
                 });
