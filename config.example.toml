@@ -1,0 +1,13 @@
+# Configuração mínima do addns. O resto se ajusta no painel.
+# Sem este arquivo, valem os valores abaixo.
+
+# Onde o DNS escuta (UDP e TCP). Os aparelhos só usam a porta 53.
+# Se o servidor não tiver IPv6, a linha [::]:53 é ignorada com um aviso.
+dns_listen = ["0.0.0.0:53", "[::]:53"]
+
+# Painel web. Troque 3000 se a porta já estiver em uso.
+http_listen = "0.0.0.0:3000"
+
+# Pasta do banco e das listas baixadas.
+# No Docker ela fica dentro do volume (/var/lib/addns/data).
+data_dir = "data"

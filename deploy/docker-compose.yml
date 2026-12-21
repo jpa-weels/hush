@@ -7,9 +7,13 @@ services:
     restart: always
     # Rede host é obrigatória: sem ela o Docker troca o IP dos aparelhos pelo
     # IP interno dele e todos aparecem como um aparelho só (quebra Sites e Aparelhos).
+    # Com rede host não existe "ports:": o addns usa direto as portas do servidor,
+    # 53 (UDP e TCP) para o DNS e 3000 para o painel. Para trocar, use o config.toml.
     network_mode: host
     volumes:
       - addns-data:/var/lib/addns
+      # Para mudar portas: copie ../config.example.toml para deploy/config.toml,
+      # edite e tire o # da linha abaixo.
       # - ./config.toml:/etc/addns/config.toml:ro
 
 volumes:
