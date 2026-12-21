@@ -1,0 +1,131 @@
+//! Blocklist downloads and engine rebuilds.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::db::repo::RuleKind;
+use crate::state::AppState;
+use addns_core::engine::{Engine, EngineInput, ListId};
+use addns_core::lists::parse_list;
+
+const MAX_BYTES: usize = 50 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
+
+pub fn list_path(state: &AppState, id: ListId) -> PathBuf {
+    state.data_dir.join("lists").join(format!("{id}.txt"))
+}
+
+/// Rebuilds the engine from enabled lists on disk, manual rules and auto settings.
+pub async fn rebuild_engine(state: &AppState) -> anyhow::Result<()> {
+    let lists = state.db.lists_all().await?;
+    let rules = state.db.rules_all().await?;
+    let auto = state.settings.load().auto;
+    let paths: Vec<(ListId, PathBuf)> = lists.iter().filter(|l| l.enabled).map(|l| (l.id, list_path(state, l.id))).collect();
+    let engine = tokio::task::spawn_blocking(move || {
+        let mut input = EngineInput { auto, ..Default::default() };
+        for (id, path) in paths {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                input.lists.push((id, parse_list(&text)));
+            }
+        }
+        for r in rules {
+            match r.kind {
+                RuleKind::Block => input.manual_block.push(r.domain),
+                RuleKind::Allow => input.manual_allow.push(r.domain),
+            }
+        }
+        Engine::build(input)
+    })
+    .await?;
+    tracing::info!("regras carregadas: {}", engine.rule_count());
+    state.engine.store(Arc::new(engine));
+    Ok(())
+}
+
+/// Downloads one list. On failure the previous copy stays and the error is stored.
+pub async fn update_list(state: &AppState, id: ListId) -> Result<usize, String> {
+    let row = state.db.list_get(id).await.map_err(|e| e.to_string())?.ok_or("Lista não encontrada")?;
+    let result = download(&row.url).await.and_then(|text| {
+        let parsed = parse_list(&text);
+        let n = parsed.block.len() + parsed.allow.len();
+        if n == 0 { Err("O endereço não devolveu nenhuma regra válida".to_string()) } else { Ok((text, n)) }
+    });
+    match result {
+        Ok((text, n)) => {
+            let path = list_path(state, id);
+            save(&path, &text).map_err(|e| format!("Não consegui salvar a lista: {e}"))?;
+            state.db.list_set_status(id, n, None).await.map_err(|e| e.to_string())?;
+            Ok(n)
+        }
+        Err(e) => {
+            let _ = state.db.list_set_status(id, 0, Some(e.clone())).await;
+            Err(e)
+        }
+    }
+}
+
+async fn download(url: &str) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(DOWNLOAD_TIMEOUT)
+        .user_agent("addns")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut resp = client.get(url).send().await.map_err(|e| format!("Falha ao baixar: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("O servidor respondeu {}", resp.status().as_u16()));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("Falha ao baixar: {e}"))? {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_BYTES {
+            return Err("A lista passa de 50 MB".into());
+        }
+    }
+    Ok(String::from_utf8_lossy(&body).into_owned())
+}
+
+fn save(path: &PathBuf, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Updates all enabled lists and rebuilds once.
+pub async fn update_all(state: &AppState) {
+    if let Ok(lists) = state.db.lists_all().await {
+        for l in lists.into_iter().filter(|l| l.enabled) {
+            if let Err(e) = update_list(state, l.id).await {
+                tracing::warn!("lista {} não atualizou: {e}", l.name);
+            }
+        }
+    }
+    if let Err(e) = rebuild_engine(state).await {
+        tracing::warn!("falha ao recarregar regras: {e}");
+    }
+}
+
+/// Boot: download enabled lists without a local copy; then refresh every `list_interval_h`.
+pub fn spawn_scheduler(state: Arc<AppState>) {
+    tokio::spawn(async move {
+        if let Ok(lists) = state.db.lists_all().await {
+            let missing: Vec<_> = lists.into_iter().filter(|l| l.enabled && !list_path(&state, l.id).exists()).collect();
+            for l in &missing {
+                if let Err(e) = update_list(&state, l.id).await {
+                    tracing::warn!("lista {} não baixou: {e}", l.name);
+                }
+            }
+            if !missing.is_empty() {
+                let _ = rebuild_engine(&state).await;
+            }
+        }
+        loop {
+            let hours = state.settings.load().list_interval_h.max(1) as u64;
+            tokio::time::sleep(Duration::from_secs(hours * 3600)).await;
+            update_all(&state).await;
+        }
+    });
+}

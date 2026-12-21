@@ -38,7 +38,9 @@ async fn run() -> anyhow::Result<()> {
     let log = LogWriter::spawn(db.clone(), 50_000);
     let state = Arc::new(AppState::new(db, Box::new(forwarder), settings, log, config.data_dir.clone()));
 
+    addns::updater::rebuild_engine(&state).await?;
     addns::dns::run_dns(state.clone(), &config.dns_listen).await?;
+    addns::updater::spawn_scheduler(state.clone());
     spawn_retention(state.clone());
 
     tokio::signal::ctrl_c().await?;

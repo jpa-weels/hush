@@ -4,3 +4,4 @@ pub mod upstream;
 pub mod cache;
 pub mod dns;
 pub mod state;
+pub mod updater;
