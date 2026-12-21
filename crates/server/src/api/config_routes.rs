@@ -315,6 +315,7 @@ pub fn situation(engine: &addns_core::engine::Engine, ai: &crate::ai::Ai, domain
     }
     match reason {
         Reason::ManualBlock => "manual_block",
+        Reason::Category { .. } => "category",
         Reason::ManualAllow => "manual_allow",
         Reason::List { .. } => "list",
         Reason::ListException { .. } => "list_exception",

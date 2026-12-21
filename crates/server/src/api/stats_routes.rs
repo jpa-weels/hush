@@ -281,7 +281,7 @@ fn status_of(engine: &Engine, ai: &crate::ai::Ai, domain: &str) -> &'static str 
     }
     match reason {
         Reason::List { .. } => "blocked_list",
-        Reason::ManualBlock => "blocked_manual",
+        Reason::ManualBlock | Reason::Category { .. } => "blocked_manual",
         Reason::Auto { .. } => "blocked_auto",
         Reason::AutoMarked { .. } => "marked_auto",
         _ => "allowed",

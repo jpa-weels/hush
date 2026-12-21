@@ -22,9 +22,10 @@ pub async fn rebuild_engine(state: &AppState) -> anyhow::Result<()> {
     let lists = state.db.lists_all().await?;
     let rules = state.db.rules_all().await?;
     let auto = state.settings.load().auto;
+    let category_block = crate::categories::engine_input(&crate::categories::enabled(state).await?);
     let paths: Vec<(ListId, PathBuf)> = lists.iter().filter(|l| l.enabled).map(|l| (l.id, list_path(state, l.id))).collect();
     let engine = tokio::task::spawn_blocking(move || {
-        let mut input = EngineInput { auto, ..Default::default() };
+        let mut input = EngineInput { auto, category_block, ..Default::default() };
         for (id, path) in paths {
             if let Ok(text) = std::fs::read_to_string(&path) {
                 input.lists.push((id, parse_list(&text)));

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api, addRule, type Rule } from '../api'
 import { Empty, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
 import { fmtDateTime } from '../format'
+import { CategoriesTab } from './Categories'
 import { Icons } from '../icons'
 
 export function RulesPage() {
@@ -10,6 +11,7 @@ export function RulesPage() {
   const [domain, setDomain] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'block' | 'allow'>('all')
+  const [tab, setTab] = useState<'rules' | 'categories'>('rules')
 
   const add = async (e: FormEvent) => {
     e.preventDefault()
@@ -37,6 +39,10 @@ export function RulesPage() {
   return (
     <>
       <PageHead title="Suas" accent="regras" lede="Bloqueie ou libere domínios na mão. Vale também para todos os subdomínios. Liberar sempre vence." />
+      <div className="row appear" style={{ marginBottom: 16 }}>
+        <Seg label="Aba" value={tab} onChange={setTab} options={[['rules', 'Domínios'], ['categories', 'Categorias']]} />
+      </div>
+      {tab === 'categories' ? <CategoriesTab /> : <>
       <ErrorNote error={error} />
       <form className="card stack appear" style={{ marginBottom: 16 }} onSubmit={add}>
         <div className="row" style={{ alignItems: 'flex-end' }}>
@@ -66,6 +72,7 @@ export function RulesPage() {
           </table>
         )}
       </div>
+      </>}
     </>
   )
 }

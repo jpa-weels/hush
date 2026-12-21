@@ -1,6 +1,7 @@
 //! HTTP API and embedded web panel.
 
 pub mod ai_routes;
+pub mod category_routes;
 pub mod auth;
 pub mod config_routes;
 pub mod stats_routes;
@@ -140,6 +141,7 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/clients/{ip}", put(config_routes::client_put).delete(config_routes::client_delete))
         .route("/api/settings", get(config_routes::settings).put(config_routes::settings_put))
         .route("/api/auto", get(config_routes::auto_list))
+        .route("/api/categories", get(category_routes::categories).put(category_routes::categories_put))
         .route("/api/ai", get(ai_routes::ai_get).put(ai_routes::ai_put))
         .route("/api/ai/models", get(ai_routes::ai_models))
         .route("/api/ai/review", post(ai_routes::ai_review))

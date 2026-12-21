@@ -7,6 +7,7 @@ import { navigate } from '../router'
 const NOW: Record<AutoNow, [string, string, string?]> = {
   manual_block: ['Bloqueado por você', 'tag-blocked'],
   manual_allow: ['Liberado por você', 'tag-allowed'],
+  category: ['Bloqueado pela categoria', 'tag-blocked'],
   list: ['Bloqueado pela lista', 'tag-blocked'],
   list_exception: ['Liberado pela lista', 'tag-allowed'],
   ai_block: ['', ''],
@@ -16,7 +17,7 @@ const NOW: Record<AutoNow, [string, string, string?]> = {
   none: ['Liberado', 'tag-allowed', 'Foi bloqueado antes por engano. Hoje passa normal.'],
 }
 
-const BLOCKED: AutoNow[] = ['manual_block', 'list', 'ai_block', 'auto']
+const BLOCKED: AutoNow[] = ['manual_block', 'category', 'list', 'ai_block', 'auto']
 
 function Situation({ r, aiOn }: { r: AutoRow; aiOn: boolean }) {
   if ((r.now === 'ai_block' || r.now === 'ai_allow') && r.ai) return <AiSeal block={r.now === 'ai_block'} reason={r.ai.reason} category={r.ai.category} />

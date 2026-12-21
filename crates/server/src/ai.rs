@@ -427,7 +427,7 @@ pub async fn review(state: &AppState, domains: Vec<String>, source: Source) -> a
     let todo: Vec<String> = wanted
         .iter()
         .filter(|d| state.ai.lookup(d).is_none())
-        .filter(|d| !matches!(engine.decide(d).reason, Reason::ManualAllow | Reason::ManualBlock | Reason::List { .. } | Reason::ListException { .. }))
+        .filter(|d| !matches!(engine.decide(d).reason, Reason::ManualAllow | Reason::ManualBlock | Reason::Category { .. } | Reason::List { .. } | Reason::ListException { .. }))
         .cloned()
         .collect();
 

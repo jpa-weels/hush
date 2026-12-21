@@ -62,8 +62,9 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return <div className="empty"><strong>{title}</strong>{children}</div>
 }
 
-export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className="switch" onClick={() => onChange(!checked)} />
+/** `tone="block"`: turned on means blocking, so it lights up orange instead of blue. */
+export function Switch({ checked, onChange, label, tone }: { checked: boolean; onChange: (v: boolean) => void; label: string; tone?: 'block' }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className={tone === 'block' ? 'switch switch-block' : 'switch'} onClick={() => onChange(!checked)} />
 }
 
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
@@ -81,6 +82,7 @@ export function reasonText(r: Reason, listNames: Record<number, string> = {}): s
   switch (r.kind) {
     case 'manual_block': return 'Bloqueado por você'
     case 'manual_allow': return 'Liberado por você'
+    case 'category': return `Categoria: ${r.service}`
     case 'list': return `Lista: ${listNames[r.list] ?? `#${r.list}`}`
     case 'list_exception': return `Exceção da lista ${listNames[r.list] ?? `#${r.list}`}`
     case 'auto': return 'Automático'

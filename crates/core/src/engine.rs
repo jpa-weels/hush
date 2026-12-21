@@ -23,6 +23,8 @@ pub enum Reason {
     None,
     ManualAllow,
     ManualBlock,
+    /// A service turned on in Regras > Categorias (TikTok, Shopee...). Carries its name.
+    Category { service: String },
     ListException { list: ListId },
     List { list: ListId },
     Auto { score: u32 },
@@ -48,12 +50,17 @@ pub struct EngineInput {
     pub manual_block: Vec<String>,
     pub manual_allow: Vec<String>,
     pub auto: AutoConfig,
+    /// (service name, domain) for every service turned on in Categorias.
+    pub category_block: Vec<(String, String)>,
 }
 
 #[derive(Debug, Default)]
 pub struct Engine {
     manual_allow: DomainMap<()>,
     manual_block: DomainMap<()>,
+    /// Domain -> index into `category_names`.
+    category_block: DomainMap<usize>,
+    category_names: Vec<String>,
     list_allow: DomainMap<ListId>,
     list_block: DomainMap<ListId>,
     neighbors: HashMap<String, usize>,
@@ -72,6 +79,16 @@ impl Engine {
         }
         for d in &input.manual_block {
             e.manual_block.insert(d, ());
+        }
+        for (service, d) in &input.category_block {
+            let i = match e.category_names.iter().position(|n| n == service) {
+                Some(i) => i,
+                None => {
+                    e.category_names.push(service.clone());
+                    e.category_names.len() - 1
+                }
+            };
+            e.category_block.insert(d, i);
         }
         for (id, list) in &input.lists {
             for d in &list.allow {
@@ -96,6 +113,9 @@ impl Engine {
         }
         if self.manual_block.lookup(domain).is_some() {
             return d(Action::Block, Reason::ManualBlock);
+        }
+        if let Some(i) = self.category_block.lookup(domain) {
+            return d(Action::Block, Reason::Category { service: self.category_names[i].clone() });
         }
         if let Some(list) = self.list_allow.lookup(domain) {
             return d(Action::Allow, Reason::ListException { list });
@@ -126,6 +146,9 @@ impl Engine {
             return Some(Action::Allow);
         }
         if self.manual_block.lookup(domain).is_some() {
+            return Some(Action::Block);
+        }
+        if self.category_block.lookup(domain).is_some() {
             return Some(Action::Block);
         }
         if self.list_allow.lookup(domain).is_some() {
@@ -159,7 +182,31 @@ mod tests {
     }
 
     fn input() -> EngineInput {
-        EngineInput { lists: vec![], manual_block: vec![], manual_allow: vec![], auto: AutoConfig::default() }
+        EngineInput { lists: vec![], manual_block: vec![], manual_allow: vec![], auto: AutoConfig::default(), category_block: vec![] }
+    }
+
+    #[test]
+    fn category_blocks_its_domains_and_subdomains_over_list_exceptions() {
+        let mut i = input();
+        i.category_block.push(("TikTok".into(), "tiktok.com".into()));
+        i.lists.push((1, list(&[], &["tiktok.com"])));
+        let e = Engine::build(i);
+        let d = e.decide("www.tiktok.com");
+        assert_eq!((d.action, d.reason), (Action::Block, Reason::Category { service: "TikTok".into() }));
+        assert!(e.blocked_by_rules("v16.tiktok.com"), "vale também para CNAME");
+        assert_eq!(e.decide("youtube.com").reason, Reason::None);
+    }
+
+    #[test]
+    fn manual_rules_beat_a_category() {
+        let mut i = input();
+        i.category_block.push(("YouTube".into(), "youtube.com".into()));
+        i.category_block.push(("TikTok".into(), "tiktok.com".into()));
+        i.manual_allow.push("youtube.com".into());
+        i.manual_block.push("tiktok.com".into());
+        let e = Engine::build(i);
+        assert_eq!(e.decide("youtube.com").reason, Reason::ManualAllow);
+        assert_eq!(e.decide("tiktok.com").reason, Reason::ManualBlock);
     }
 
     #[test]

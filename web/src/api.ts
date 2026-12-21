@@ -28,6 +28,7 @@ export type Reason =
   | { kind: 'none' }
   | { kind: 'manual_allow' }
   | { kind: 'manual_block' }
+  | { kind: 'category'; service: string }
   | { kind: 'list_exception'; list: number }
   | { kind: 'list'; list: number }
   | { kind: 'auto'; score: number }
@@ -82,6 +83,8 @@ export type DomainStatus = 'allowed' | 'blocked_list' | 'blocked_manual' | 'bloc
 export interface SiteDomain { domain: string; registrable: string | null; count: number; status: DomainStatus; known_ad: boolean }
 export type AiCategory = 'ad' | 'tracker' | 'malware' | 'normal' | 'unsure'
 export interface AiVerdict { domain: string; block: boolean; category: AiCategory; reason: string; source: 'auto' | 'recording'; model: string; ts_ms: number }
+export interface CategoryService { id: string; name: string; domains: string[]; list: boolean; enabled: boolean }
+export interface CategoryCard { id: string; name: string; about: string; services: CategoryService[] }
 export interface AutoRow {
   domain: string
   kind: 'auto' | 'auto_marked' | 'ai_block' | 'ai_allow'
@@ -94,7 +97,7 @@ export interface AutoRow {
   /** What happens to it today, in the same order as the DNS. */
   now: AutoNow
 }
-export type AutoNow = 'manual_block' | 'manual_allow' | 'list' | 'list_exception' | 'ai_block' | 'ai_allow' | 'auto' | 'auto_marked' | 'none'
+export type AutoNow = 'manual_block' | 'category' | 'manual_allow' | 'list' | 'list_exception' | 'ai_block' | 'ai_allow' | 'auto' | 'auto_marked' | 'none'
 export interface AiInfo { enabled: boolean; model: string; key_set: boolean; key_hint: string | null; verdicts: number; pending: number; last_error: string | null }
 
 export interface Pause { paused: boolean; until: number | null }

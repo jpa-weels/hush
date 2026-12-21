@@ -1,0 +1,88 @@
+//! Regras > Categorias: the catalog with each service's switch, and turning
+//! one service or a whole card on and off.
+
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::Json;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::auth::AuthUser;
+use super::{ApiError, ApiResult, ApiState};
+use crate::categories::{self, CATALOG};
+use crate::state::AppState;
+use crate::updater::{rebuild_engine, update_list};
+
+async fn list_enabled(state: &AppState, url: &str) -> anyhow::Result<bool> {
+    Ok(state.db.lists_all().await?.iter().any(|l| l.url == url && l.enabled))
+}
+
+pub async fn categories(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Value>> {
+    let on = categories::enabled(&api.app).await?;
+    let mut cards = Vec::new();
+    for c in CATALOG {
+        let mut services = Vec::new();
+        for s in c.services {
+            let enabled = match s.list {
+                Some((_, url)) => list_enabled(&api.app, url).await?,
+                None => on.contains(s.id),
+            };
+            services.push(json!({ "id": s.id, "name": s.name, "domains": s.domains, "list": s.list.is_some(), "enabled": enabled }));
+        }
+        cards.push(json!({ "id": c.id, "name": c.name, "about": c.about, "services": services }));
+    }
+    Ok(Json(Value::Array(cards)))
+}
+
+#[derive(Deserialize)]
+pub struct Toggle {
+    services: Vec<String>,
+    enabled: bool,
+}
+
+pub async fn categories_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<Toggle>) -> ApiResult<StatusCode> {
+    let mut found = Vec::new();
+    for id in &b.services {
+        found.push(categories::find(id).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Serviço desconhecido"))?);
+    }
+    let mut on = categories::enabled(&api.app).await?;
+    for s in &found {
+        match s.list {
+            Some((name, url)) => toggle_list(&api.app, name, url, b.enabled).await?,
+            None if b.enabled => {
+                on.insert(s.id.to_string());
+            }
+            None => {
+                on.remove(s.id);
+            }
+        }
+    }
+    api.app.db.setting_set("categories", &on).await?;
+    rebuild_engine(&api.app).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Creates or enables the list behind a service. A list never downloaded is
+/// fetched in the background (it can be large), then the engine is rebuilt.
+async fn toggle_list(state: &Arc<AppState>, name: &str, url: &str, enabled: bool) -> anyhow::Result<()> {
+    let existing = state.db.lists_all().await?.into_iter().find(|l| l.url == url);
+    let (id, fresh) = match existing {
+        Some(l) => {
+            state.db.list_set_enabled(l.id, enabled).await?;
+            (l.id, l.last_updated.is_none())
+        }
+        None if enabled => (state.db.list_insert(name, url).await?, true),
+        None => return Ok(()),
+    };
+    if enabled && fresh {
+        let state = Arc::clone(state);
+        tokio::spawn(async move {
+            if update_list(&state, id).await.is_ok() {
+                let _ = rebuild_engine(&state).await;
+            }
+        });
+    }
+    Ok(())
+}
