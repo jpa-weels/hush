@@ -115,6 +115,7 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/clients/{ip}", put(config_routes::client_put))
         .route("/api/settings", get(config_routes::settings).put(config_routes::settings_put))
         .route("/api/auto", get(config_routes::auto_list))
+        .route("/api/pause", get(config_routes::pause_get).post(config_routes::pause_post).delete(config_routes::pause_delete))
         .route("/api/stats/summary", get(stats_routes::summary))
         .route("/api/stats/timeseries", get(stats_routes::timeseries))
         .route("/api/stats/top", get(stats_routes::top))

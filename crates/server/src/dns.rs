@@ -200,7 +200,12 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
     Metrics::inc(&state.metrics.total);
 
     let engine = state.engine.load();
-    let decision = engine.decide(&domain);
+    let mut decision = engine.decide(&domain);
+    let paused = state.paused_until().is_some();
+    if paused && decision.action == Action::Block {
+        decision.action = Action::Allow;
+        decision.reason = Reason::Paused;
+    }
     let mut ev = QueryEvent {
         ts_ms: now_ms(),
         client,
@@ -240,7 +245,7 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
                 ev.upstream = Some(a.upstream.clone());
                 // A domain the user (or a list exception) released stays released,
                 // even when its CNAME points at a blocked name.
-                let released = matches!(decision.reason, Reason::ManualAllow | Reason::ListException { .. });
+                let released = paused || matches!(decision.reason, Reason::ManualAllow | Reason::ListException { .. });
                 let cname_hit = a.records.iter().find_map(|r| match &r.data {
                     RData::CNAME(c) => {
                         let target = domain_of(&c.0);

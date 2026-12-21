@@ -130,6 +130,33 @@ async fn manual_allow_skips_cname_block() {
     assert_eq!(ev.reason, addns_core::engine::Reason::ManualAllow);
 }
 
+#[tokio::test]
+async fn paused_blocking_still_resolves() {
+    let recs = vec![a("ads.x.com.", [9, 9, 9, 9], 60)];
+    let s = setup(recs, false, RuntimeSettings::default(), blocked_input("ads.x.com")).await;
+    let mut rx = s.state.log.subscribe();
+    s.state.pause_for(None);
+    assert!(s.state.paused_until().is_some());
+    let r = query_udp(s.addr, "ads.x.com.", RecordType::A).await;
+    assert_eq!(ip_of(&r.answers[0]), IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)));
+    let ev = rx.recv().await.unwrap();
+    assert_eq!((ev.action, ev.reason), (addns_core::engine::Action::Allow, addns_core::engine::Reason::Paused));
+    s.state.resume();
+    let r = query_udp(s.addr, "ads.x.com.", RecordType::A).await;
+    assert_eq!(ip_of(&r.answers[0]), IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+}
+
+#[tokio::test]
+async fn timed_pause_expires() {
+    let s = setup(vec![], false, RuntimeSettings::default(), blocked_input("ads.x.com")).await;
+    s.state.pause_for(Some(Duration::from_millis(50)));
+    assert!(s.state.paused_until().is_some());
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert!(s.state.paused_until().is_none());
+    let r = query_udp(s.addr, "ads.x.com.", RecordType::A).await;
+    assert_eq!(ip_of(&r.answers[0]), IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+}
+
 #[test]
 fn ipv6_unavailable_is_skipped_but_real_errors_are_not() {
     use std::io::{Error, ErrorKind};

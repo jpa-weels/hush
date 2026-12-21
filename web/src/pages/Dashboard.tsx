@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { api, type Point, type Summary, type TopRow } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import { api, pauseBlocking, resumeBlocking, type Pause, type Point, type Summary, type TopRow } from '../api'
 import { RankList, StackedBars } from '../components/charts'
-import { DomainActions, ErrorNote, PageHead, Seg, useLoad } from '../components/ui'
+import { DomainActions, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
 import { fmtNum } from '../format'
 import { Icons } from '../icons'
 
@@ -14,14 +14,22 @@ export function Dashboard() {
   const topDomains = useLoad(() => api<TopRow[]>(`/stats/top?kind=domains&range=${range}&limit=8`), [range], 10_000)
   const topBlocked = useLoad(() => api<TopRow[]>(`/stats/top?kind=blocked&range=${range}&limit=8`), [range], 10_000)
   const topClients = useLoad(() => api<TopRow[]>(`/stats/top?kind=clients&range=${range}&limit=8`), [range], 10_000)
+  const pause = useLoad(() => api<Pause>('/pause'), [], 10_000)
+  const paused = pause.data?.paused ?? false
   const s = summary.data
 
   return (
     <>
-      <PageHead eyebrow={<><span className="dot" />Protegendo a rede</>} title="Sua rede," accent="em silêncio" lede="O que passou e o que foi barrado na sua rede.">
+      <PageHead eyebrow={paused ? <><span className="dot dot-warn" />Bloqueio pausado</> : <><span className="dot" />Protegendo a rede</>} title="Sua rede," accent="em silêncio" lede="O que passou e o que foi barrado na sua rede.">
+        <PauseControl paused={paused} onChange={pause.reload} />
         <Seg label="Período" value={range} onChange={setRange} options={[['24h', '24 h'], ['7d', '7 dias'], ['30d', '30 dias']]} />
       </PageHead>
       <ErrorNote error={summary.error} />
+      {paused && (
+        <div className="notice notice-warn" style={{ marginBottom: 16 }}>{Icons.pause}<span>
+          {pause.data?.until ? `Bloqueio pausado até ${new Date(pause.data.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` : 'Bloqueio pausado até você retomar.'} O DNS continua respondendo, mas nada é barrado.
+        </span></div>
+      )}
       {s && s.log_dropped > 0 && (
         <div className="notice notice-warn" style={{ marginBottom: 16 }}>{Icons.warn}<span>{fmtNum(s.log_dropped)} consultas não entraram no histórico porque o disco estava lento. O bloqueio continuou normal.</span></div>
       )}
@@ -50,6 +58,53 @@ export function Dashboard() {
         </div>
       </section>
     </>
+  )
+}
+
+const PAUSE_OPTIONS: [number | null, string][] = [[5, '5 minutos'], [30, '30 minutos'], [60, '1 hora'], [null, 'Até eu retomar']]
+
+/** Pauses blocking for a while. DNS keeps resolving. */
+function PauseControl({ paused, onChange }: { paused: boolean; onChange: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', close)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close) }
+  }, [open])
+
+  const act = async (fn: () => Promise<void>, msg: string) => {
+    setBusy(true)
+    setOpen(false)
+    try {
+      await fn()
+      toast(msg)
+      onChange()
+    } catch (e) {
+      toast((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (paused) return <button className="btn btn-solid" disabled={busy} onClick={() => act(resumeBlocking, 'Bloqueio retomado')}>{Icons.play}Retomar bloqueio</button>
+  return (
+    <div className="pop" ref={box}>
+      <button className="btn" disabled={busy} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{Icons.pause}Pausar bloqueio</button>
+      {open && (
+        <div className="pop-menu" role="menu">
+          <div className="pop-title">Pausar por</div>
+          {PAUSE_OPTIONS.map(([m, label]) => (
+            <button key={label} role="menuitem" onClick={() => act(() => pauseBlocking(m), m === null ? 'Bloqueio pausado' : `Bloqueio pausado por ${label}`)}>{label}</button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 

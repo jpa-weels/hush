@@ -86,6 +86,7 @@ export function reasonText(r: Reason, listNames: Record<number, string> = {}): s
     case 'auto': return 'Automático'
     case 'auto_marked': return 'Suspeito (só marcado)'
     case 'cname': return `Disfarçado (CNAME para ${r.target})`
+    case 'paused': return 'Bloqueio pausado'
     default: return ''
   }
 }
@@ -96,25 +97,30 @@ export function ActionTag({ action, reason }: { action: 'allow' | 'block'; reaso
     return <span className={`tag ${auto ? 'tag-auto' : 'tag-blocked'}`}>{Icons.block}{auto ? 'Automático' : 'Bloqueado'}</span>
   }
   if (reason.kind === 'auto_marked') return <span className="tag tag-auto">Suspeito</span>
+  if (reason.kind === 'paused') return <span className="tag tag-auto">{Icons.pause}Pausado</span>
   return <span className="tag tag-allowed">{Icons.check}Liberado</span>
 }
 
 /** Block / allow buttons for one domain. */
-export function DomainActions({ domain, blocked, onDone }: { domain: string; blocked: boolean; onDone?: () => void }) {
+export function DomainActions({ domain, blocked, onDone }: { domain: string; blocked: boolean; onDone?: (kind: 'block' | 'allow') => void }) {
   const [busy, setBusy] = useState(false)
+  // The button flips right after the rule is saved, without waiting for a reload.
+  const [isBlocked, setIsBlocked] = useState(blocked)
+  useEffect(() => setIsBlocked(blocked), [blocked])
   const run = async (kind: 'block' | 'allow') => {
     setBusy(true)
     try {
       await addRule(kind, domain)
       toast(kind === 'block' ? `${domain} bloqueado` : `${domain} liberado`)
-      onDone?.()
+      setIsBlocked(kind === 'block')
+      onDone?.(kind)
     } catch (e) {
       toast((e as Error).message)
     } finally {
       setBusy(false)
     }
   }
-  return blocked ? (
+  return isBlocked ? (
     <button className="btn btn-sm" disabled={busy} onClick={() => run('allow')}>{Icons.check}Liberar</button>
   ) : (
     <button className="btn btn-sm btn-block" disabled={busy} onClick={() => run('block')}>{Icons.block}Bloquear</button>

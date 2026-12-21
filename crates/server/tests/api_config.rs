@@ -98,3 +98,25 @@ async fn config_routes_require_login() {
         assert_eq!(a.call(m, u, None).await.0, StatusCode::UNAUTHORIZED, "{u}");
     }
 }
+
+#[tokio::test]
+async fn pause_and_resume() {
+    let mut a = api().await;
+    a.login().await;
+    let (_, v, _) = a.call(Method::GET, "/api/pause", None).await;
+    assert_eq!(v["paused"], false);
+    assert_eq!(a.call(Method::POST, "/api/pause", Some(json!({"minutes": 5}))).await.0, StatusCode::NO_CONTENT);
+    let (_, v, _) = a.call(Method::GET, "/api/pause", None).await;
+    assert_eq!(v["paused"], true);
+    let until = v["until"].as_i64().unwrap();
+    let left = until - addns::db::now_ms();
+    assert!(left > 290_000 && left <= 300_000, "{left}");
+    assert_eq!(a.call(Method::POST, "/api/pause", Some(json!({}))).await.0, StatusCode::NO_CONTENT);
+    let (_, v, _) = a.call(Method::GET, "/api/pause", None).await;
+    assert_eq!((v["paused"].clone(), v["until"].clone()), (json!(true), json!(null)));
+    assert_eq!(a.call(Method::DELETE, "/api/pause", None).await.0, StatusCode::NO_CONTENT);
+    let (_, v, _) = a.call(Method::GET, "/api/pause", None).await;
+    assert_eq!(v["paused"], false);
+    a.cookie = None;
+    assert_eq!(a.call(Method::POST, "/api/pause", Some(json!({}))).await.0, StatusCode::UNAUTHORIZED);
+}

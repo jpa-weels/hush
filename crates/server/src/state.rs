@@ -114,9 +114,27 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// Serializes engine rebuilds so a slower, older rebuild never overwrites a newer one.
     pub rebuild_lock: tokio::sync::Mutex<()>,
+    paused_until_ms: std::sync::atomic::AtomicI64,
 }
 
 impl AppState {
+    /// Pauses blocking (DNS keeps resolving). `None` = until resumed.
+    /// Kept in memory only: a restart brings blocking back.
+    pub fn pause_for(&self, d: Option<std::time::Duration>) {
+        let until = d.map(|d| crate::db::now_ms() + d.as_millis() as i64).unwrap_or(i64::MAX);
+        self.paused_until_ms.store(until, Ordering::Relaxed);
+    }
+
+    pub fn resume(&self) {
+        self.paused_until_ms.store(0, Ordering::Relaxed);
+    }
+
+    /// End of the current pause (`i64::MAX` when open-ended), or `None` when blocking.
+    pub fn paused_until(&self) -> Option<i64> {
+        let until = self.paused_until_ms.load(Ordering::Relaxed);
+        (until > crate::db::now_ms()).then_some(until)
+    }
+
     pub fn new(db: Db, forwarder: Box<dyn Forwarder>, settings: RuntimeSettings, log: LogSender, data_dir: PathBuf) -> AppState {
         AppState {
             rate: RateLimiter::default(),
@@ -129,6 +147,7 @@ impl AppState {
             metrics: Metrics::default(),
             data_dir,
             rebuild_lock: tokio::sync::Mutex::new(()),
+            paused_until_ms: std::sync::atomic::AtomicI64::new(0),
         }
     }
 

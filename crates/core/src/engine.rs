@@ -28,6 +28,8 @@ pub enum Reason {
     Auto { score: u32 },
     AutoMarked { score: u32 },
     Cname { target: String },
+    /// Blocking paused from the panel: would be blocked, was answered normally.
+    Paused,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

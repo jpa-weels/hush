@@ -33,6 +33,7 @@ export type Reason =
   | { kind: 'auto'; score: number }
   | { kind: 'auto_marked'; score: number }
   | { kind: 'cname'; target: string }
+  | { kind: 'paused' }
 
 export interface Summary {
   total_today: number
@@ -78,5 +79,9 @@ export interface SiteHit { site: string; client: string; client_name: string | n
 export type DomainStatus = 'allowed' | 'blocked_list' | 'blocked_manual' | 'blocked_auto' | 'marked_auto'
 export interface SiteDomain { domain: string; registrable: string | null; count: number; status: DomainStatus; known_ad: boolean }
 export interface AutoRow { domain: string; kind: 'auto' | 'auto_marked'; score: number; count: number; last_ts: number }
+
+export interface Pause { paused: boolean; until: number | null }
+export const pauseBlocking = (minutes: number | null) => api<void>('/pause', { method: 'POST', body: minutes === null ? {} : { minutes } })
+export const resumeBlocking = () => api<void>('/pause', { method: 'DELETE' })
 
 export const addRule = (kind: 'block' | 'allow', domain: string) => api<Rule>('/rules', { method: 'POST', body: { kind, domain } })

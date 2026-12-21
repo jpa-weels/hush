@@ -238,6 +238,38 @@ pub async fn settings_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(s)
     Ok(StatusCode::NO_CONTENT)
 }
 
+// ---- pause ----
+
+#[derive(Serialize)]
+pub struct PauseOut {
+    paused: bool,
+    /// End of the pause in ms; null when it lasts until resumed.
+    until: Option<i64>,
+}
+
+pub async fn pause_get(_: AuthUser, State(api): State<Arc<ApiState>>) -> Json<PauseOut> {
+    let until = api.app.paused_until();
+    Json(PauseOut { paused: until.is_some(), until: until.filter(|u| *u != i64::MAX) })
+}
+
+#[derive(Deserialize)]
+pub struct PauseBody {
+    minutes: Option<u32>,
+}
+
+pub async fn pause_post(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<PauseBody>) -> ApiResult<StatusCode> {
+    if matches!(b.minutes, Some(m) if m == 0 || m > 24 * 60) {
+        return Err(bad("A pausa vai de 1 minuto a 24 horas"));
+    }
+    api.app.pause_for(b.minutes.map(|m| std::time::Duration::from_secs(m as u64 * 60)));
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn pause_delete(_: AuthUser, State(api): State<Arc<ApiState>>) -> StatusCode {
+    api.app.resume();
+    StatusCode::NO_CONTENT
+}
+
 // ---- auto ----
 
 #[derive(Serialize)]

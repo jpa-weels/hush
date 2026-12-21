@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type LiveEvent, type LogRow } from '../api'
+import { api, type LiveEvent, type LogRow, type Reason } from '../api'
 import { ActionTag, DomainActions, Empty, ErrorNote, PageHead, Switch, reasonText } from '../components/ui'
 import { fmtTime, qtypeName } from '../format'
 import { clientLabel, useClients, useListNames } from '../hooks'
@@ -15,6 +15,13 @@ export function LogPage() {
   const [onlyBlocked, setOnlyBlocked] = useState(false)
   const [live, setLive] = useState(false)
   const [more, setMore] = useState(true)
+  // Rules added from this page: domain -> what the user chose. A rule also covers subdomains.
+  const [over, setOver] = useState<Record<string, 'block' | 'allow'>>({})
+  const view = (r: LogRow): { action: 'allow' | 'block'; reason: Reason } => {
+    const hit = Object.keys(over).filter((d) => r.domain === d || r.domain.endsWith(`.${d}`)).sort((a, b) => b.length - a.length)[0]
+    if (!hit) return { action: r.action, reason: r.reason }
+    return over[hit] === 'block' ? { action: 'block', reason: { kind: 'manual_block' } } : { action: 'allow', reason: { kind: 'manual_allow' } }
+  }
   const listNames = useListNames()
   const clients = useClients()
   const filters = useRef({ client, q, onlyBlocked })
@@ -87,18 +94,21 @@ export function LogPage() {
           <table>
             <thead><tr><th>Hora</th><th>Aparelho</th><th>Domínio</th><th>Tipo</th><th>Situação</th><th>Motivo</th><th>Tempo</th><th /></tr></thead>
             <tbody>
-              {rows.map((r, i) => (
+              {rows.map((r, i) => {
+                const v = view(r)
+                return (
                 <tr key={`${r.ts_ms}-${i}`}>
                   <td className="dim num">{fmtTime(r.ts_ms)}</td>
                   <td className="dim">{r.client_name ?? clientLabel(r.client, clients)}</td>
                   <td className="domain">{r.domain}</td>
                   <td className="dim">{qtypeName(r.qtype)}</td>
-                  <td><ActionTag action={r.action} reason={r.reason} /></td>
-                  <td className="dim">{reasonText(r.reason, listNames) || (r.cached ? 'Cache' : r.upstream ?? '—')}</td>
+                  <td><ActionTag action={v.action} reason={v.reason} /></td>
+                  <td className="dim">{reasonText(v.reason, listNames) || (r.cached ? 'Cache' : r.upstream ?? '—')}</td>
                   <td className="dim num">{r.elapsed_us < 1000 ? `${r.elapsed_us} µs` : `${Math.round(r.elapsed_us / 1000)} ms`}</td>
-                  <td className="actions"><DomainActions domain={r.domain} blocked={r.action === 'block'} /></td>
+                  <td className="actions"><DomainActions domain={r.domain} blocked={v.action === 'block'} onDone={(kind) => setOver((o) => ({ ...o, [r.domain]: kind }))} /></td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         )}

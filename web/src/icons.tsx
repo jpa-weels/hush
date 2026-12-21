@@ -28,6 +28,8 @@ export const Icons = {
   warn: <I><path d="M12 4 21 19.5H3L12 4Z" /><path d="M12 10v4" /><circle cx="12" cy="16.8" r=".8" fill="currentColor" /></I>,
   record: <I><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none" /></I>,
   stop: <I><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" /></I>,
+  pause: <I><path d="M9 5v14M15 5v14" /></I>,
+  play: <I><path d="M7 5l12 7-12 7z" fill="currentColor" stroke="none" /></I>,
   up: <I><path d="M12 19V5M6 11l6-6 6 6" /></I>,
   down: <I><path d="M12 5v14M6 13l6 6 6-6" /></I>,
   search: <I><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></I>,
