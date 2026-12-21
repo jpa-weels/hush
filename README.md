@@ -19,6 +19,16 @@ docker compose -f deploy/docker-compose.yml logs addns | grep Código
 
 Abra `http://IP-DO-SERVIDOR:3000`, use o código que apareceu no log e crie usuário e senha.
 
+### Testar no Windows ou Mac (Docker Desktop)
+
+No Docker Desktop a rede host fica presa na máquina virtual dele, então o painel não abre nem em `localhost`. Para testar, use o compose com portas mapeadas:
+
+```sh
+docker compose -f deploy/docker-compose.windows.yml up -d --build
+```
+
+Painel em `http://localhost:3000`, DNS na porta 5300. Todos os aparelhos aparecem com o IP interno do Docker, então isso serve só para teste.
+
 ## Instalar direto no Linux (systemd)
 
 ```sh

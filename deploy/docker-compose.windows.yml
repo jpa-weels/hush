@@ -1,0 +1,22 @@
+# Só para testar no Docker Desktop (Windows ou Mac), onde "network_mode: host"
+# não expõe nada no seu computador. Aqui as portas são mapeadas:
+#   painel  -> http://localhost:3000
+#   DNS     -> porta 5300 (a 53 do Windows costuma estar ocupada)
+# Limite: todos os aparelhos aparecem com o IP interno do Docker.
+# Para a rede de casa, use docker-compose.yml num servidor Linux.
+services:
+  addns:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: addns
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+      - "5300:53/udp"
+      - "5300:53/tcp"
+    volumes:
+      - addns-data:/var/lib/addns
+
+volumes:
+  addns-data:
