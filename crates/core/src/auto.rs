@@ -101,6 +101,24 @@ mod tests {
         assert_eq!(score("mail.google.com", 10), 0);
     }
     #[test]
+    fn real_false_positives_from_the_nas_stay_clean() {
+        // Blocked on the user's network by neighbors alone (score 40, Rigoroso):
+        // push, login, maps and certificate services of Apple, Google, Microsoft.
+        for d in [
+            "clients4.google.com", "iphone-ld.apple.com", "mobile.events.data.microsoft.com",
+            "ocsp2.apple.com", "push.apple.com", "init.sandbox.push.apple.com",
+            "clients2.google.com", "mtalk.google.com", "gspe79-ssl.ls.apple.com",
+            "feed32-normal-sg.capcutapi.com", "gsp-ssl.ls.apple.com", "login.live.com",
+            "gdmf.apple.com", "iosapps.itunes.apple.com", "gsp64-ssl.ls.apple.com",
+            "pancake.apple.com", "configuration.apple.com", "cl4.apple.com",
+            "sandbox.push.apple.com", "configuration.ls.apple.com", "v10.events.data.microsoft.com",
+            "northamerica-1.object-storage.apple.com", "api-mifit-us3.zepp.com", "inbox.google.com",
+            "pds-init.ess.apple.com",
+        ] {
+            assert_eq!(score(d, 50), 0, "{d}");
+        }
+    }
+    #[test]
     fn neighbors_push_over() { assert!(score("adsrv.shady.com", 10) >= 60); }
     #[test]
     fn capped_at_100() { assert!(score("ads.tracking.analytics.pixel.x.com", 50) <= 100); }
