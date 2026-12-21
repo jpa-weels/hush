@@ -62,8 +62,9 @@ CREATE TABLE hourly (
     PRIMARY KEY (hour_ts, client)
 );
 INSERT INTO upstreams (position, name, kind, addr) VALUES
-    (0, 'Cloudflare (DoH)', 'doh', 'https://cloudflare-dns.com/dns-query@1.1.1.1'),
-    (1, 'Quad9 (DoT)', 'dot', 'dns.quad9.net@9.9.9.9:853');
+    (0, 'Cloudflare Malware', 'udp', '1.1.1.2:53'),
+    (1, 'Cloudflare Malware', 'udp', '1.0.0.2:53'),
+    (2, 'Cloudflare', 'udp', '1.1.1.1:53');
 INSERT INTO lists (name, url, enabled) VALUES
     ('AdGuard DNS filter', 'https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt', 1),
     ('OISD small', 'https://small.oisd.nl/', 1),

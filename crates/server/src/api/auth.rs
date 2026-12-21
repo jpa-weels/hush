@@ -180,6 +180,62 @@ pub async fn login(
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]))
 }
 
+#[derive(Deserialize)]
+pub struct PasswordBody {
+    current: String,
+    new: String,
+}
+
+/// Changes the logged-in user's password. Keeps this session, ends every other one.
+pub async fn change_password(
+    user: AuthUser,
+    State(api): State<Arc<ApiState>>,
+    ci: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    Json(b): Json<PasswordBody>,
+) -> ApiResult<StatusCode> {
+    if b.new.chars().count() < 8 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "A nova senha precisa ter pelo menos 8 caracteres"));
+    }
+    let ip = client_ip(&ci);
+    {
+        // Same limit as the login, so a stolen session cannot guess the password.
+        let mut fails = api.login_fail.lock().unwrap_or_else(|e| e.into_inner());
+        let e = fails.entry(ip).or_insert((0, Instant::now()));
+        if e.1.elapsed() >= LOCKOUT {
+            e.0 = 0;
+        }
+        if e.0 >= MAX_FAILS {
+            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Muitas tentativas. Espere 30 segundos"));
+        }
+        *e = (e.0 + 1, Instant::now());
+    }
+    let username = user.0;
+    let u = username.clone();
+    let hash: String = api.app.db.call(move |c| c.query_row("SELECT pw_hash FROM users WHERE username = ?1", [u], |r| r.get(0))).await?;
+    let current = b.current;
+    let ok = hashing(move || PasswordHash::new(&hash).map(|p| Argon2::default().verify_password(current.as_bytes(), &p).is_ok()).unwrap_or(false)).await?;
+    if !ok {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "A senha atual está errada"));
+    }
+    api.login_fail.lock().unwrap_or_else(|e| e.into_inner()).remove(&ip);
+    let new = b.new;
+    let new_hash = hashing(move || Argon2::default().hash_password(new.as_bytes()).map(|h| h.to_string()))
+        .await?
+        .map_err(|e| anyhow::anyhow!("hash: {e}"))?;
+    let keep = session_token(&headers).unwrap_or_default();
+    api.app
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            tx.execute("UPDATE users SET pw_hash = ?1 WHERE username = ?2", params![new_hash, username])?;
+            tx.execute("DELETE FROM sessions WHERE username = ?1 AND token <> ?2", params![username, keep])?;
+            tx.commit()
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn logout(State(api): State<Arc<ApiState>>, headers: HeaderMap) -> ApiResult<impl IntoResponse> {
     if let Some(t) = session_token(&headers) {
         api.app.db.call(move |c| c.execute("DELETE FROM sessions WHERE token = ?1", [t])).await?;

@@ -75,7 +75,55 @@ export function SettingsPage() {
             <input id="rl" className="input num" type="number" min={1} value={s.rate_limit} onChange={(e) => setS({ ...s, rate_limit: num(e.target.value) })} />
           </div>
         </div>
+        <PasswordCard />
       </div>
     </>
+  )
+}
+
+/** Own form and button: changing the password never mixes with the server settings. */
+function PasswordCard() {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [again, setAgain] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (next.length < 8) return setErr('A nova senha precisa ter pelo menos 8 caracteres')
+    if (next !== again) return setErr('As duas senhas novas não são iguais')
+    setBusy(true)
+    try {
+      await api('/auth/password', { method: 'POST', body: { current, new: next } })
+      setErr(null)
+      setCurrent(''); setNext(''); setAgain('')
+      toast('Senha trocada. Outros aparelhos vão precisar entrar de novo')
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="card stack" onSubmit={submit}>
+      <h2 className="section">Senha do painel</h2>
+      <ErrorNote error={err} />
+      <div className="field">
+        <label htmlFor="pw-cur">Senha atual</label>
+        <input id="pw-cur" className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+      </div>
+      <div className="field">
+        <label htmlFor="pw-new">Nova senha</label>
+        <input id="pw-new" className="input" type="password" autoComplete="new-password" minLength={8} value={next} onChange={(e) => setNext(e.target.value)} required />
+      </div>
+      <div className="field">
+        <label htmlFor="pw-again">Repita a nova senha</label>
+        <input id="pw-again" className="input" type="password" autoComplete="new-password" minLength={8} value={again} onChange={(e) => setAgain(e.target.value)} required />
+        <span className="hint">Pelo menos 8 caracteres. Os outros aparelhos saem do painel e entram com a senha nova.</span>
+      </div>
+      <div><button className="btn btn-solid" disabled={busy}>{Icons.check}Trocar senha</button></div>
+    </form>
   )
 }

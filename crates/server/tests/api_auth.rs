@@ -102,3 +102,36 @@ async fn setup_code_locks_after_ten_wrong_tries() {
     let ok = json!({"code": code, "username": "admin", "password": "senha-forte"});
     assert_eq!(a.call(Method::POST, "/api/auth/setup", Some(ok)).await.0, StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn change_password() {
+    let mut a = api().await;
+    a.login().await;
+    let mine = a.cookie.clone();
+    // a second session (another browser) that must be logged out
+    a.cookie = None;
+    let (_, _, c) = a.call(Method::POST, "/api/auth/login", Some(json!({"username": "admin", "password": "senha-forte"}))).await;
+    let other = Some(c.unwrap().split(';').next().unwrap().to_string());
+    a.cookie = mine.clone();
+
+    let wrong = json!({"current": "errada", "new": "nova-senha-123"});
+    let (s, v, _) = a.call(Method::POST, "/api/auth/password", Some(wrong)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(v["error"], "A senha atual está errada");
+    let short = json!({"current": "senha-forte", "new": "123"});
+    assert_eq!(a.call(Method::POST, "/api/auth/password", Some(short)).await.0, StatusCode::BAD_REQUEST);
+    let ok = json!({"current": "senha-forte", "new": "nova-senha-123"});
+    assert_eq!(a.call(Method::POST, "/api/auth/password", Some(ok)).await.0, StatusCode::NO_CONTENT);
+
+    // this session stays, the other one is gone
+    assert_eq!(a.call(Method::GET, "/api/auth/me", None).await.0, StatusCode::OK);
+    a.cookie = other;
+    assert_eq!(a.call(Method::GET, "/api/auth/me", None).await.0, StatusCode::UNAUTHORIZED);
+
+    a.cookie = None;
+    let old = json!({"username": "admin", "password": "senha-forte"});
+    assert_eq!(a.call(Method::POST, "/api/auth/login", Some(old)).await.0, StatusCode::UNAUTHORIZED);
+    let new = json!({"username": "admin", "password": "nova-senha-123"});
+    assert_eq!(a.call(Method::POST, "/api/auth/login", Some(new)).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(a.call(Method::POST, "/api/auth/password", Some(json!({"current": "x", "new": "yyyyyyyy"}))).await.0, StatusCode::UNAUTHORIZED);
+}

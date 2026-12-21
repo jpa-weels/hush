@@ -42,7 +42,16 @@ fn config_defaults_when_missing() {
 #[tokio::test]
 async fn migrations_and_seed() {
     let (_d, db) = open().await;
-    assert_eq!(db.upstreams_all().await.unwrap().len(), 2);
+    let ups: Vec<_> = db.upstreams_all().await.unwrap().into_iter().map(|u| (u.name, u.kind, u.addr)).collect();
+    use addns::upstream::UpstreamKind::Udp;
+    assert_eq!(
+        ups,
+        vec![
+            ("Cloudflare Malware".to_string(), Udp, "1.1.1.2:53".to_string()),
+            ("Cloudflare Malware".to_string(), Udp, "1.0.0.2:53".to_string()),
+            ("Cloudflare".to_string(), Udp, "1.1.1.1:53".to_string()),
+        ]
+    );
     let lists = db.lists_all().await.unwrap();
     assert_eq!(lists.len(), 6);
     assert_eq!(lists.iter().filter(|l| l.enabled).count(), 5);
