@@ -84,6 +84,18 @@ WHERE NOT EXISTS (SELECT 1 FROM lists l WHERE l.url = v.url);
 "#, r#"
 -- 4: devices removed from the Aparelhos list; they come back once they use DNS in a later hour.
 CREATE TABLE IF NOT EXISTS client_hidden (ip TEXT PRIMARY KEY, since_ms INTEGER NOT NULL);
+"#, r#"
+-- 5: default upstreams go from plain UDP to DoH, so the ISP no longer sees the DNS queries.
+-- Only when they are still exactly the old defaults: a list the user chose is kept.
+UPDATE upstreams SET
+    kind = 'doh',
+    name = CASE addr WHEN '1.1.1.1:53' THEN 'Cloudflare (DoH)' ELSE 'Cloudflare Malware (DoH)' END,
+    addr = CASE addr
+        WHEN '1.1.1.2:53' THEN 'https://security.cloudflare-dns.com/dns-query@1.1.1.2'
+        WHEN '1.0.0.2:53' THEN 'https://security.cloudflare-dns.com/dns-query@1.0.0.2'
+        ELSE 'https://cloudflare-dns.com/dns-query@1.1.1.1' END
+WHERE (SELECT group_concat(kind || ' ' || addr, ',') FROM (SELECT kind, addr FROM upstreams ORDER BY position))
+    = 'udp 1.1.1.2:53,udp 1.0.0.2:53,udp 1.1.1.1:53';
 "#];
 
 impl Db {

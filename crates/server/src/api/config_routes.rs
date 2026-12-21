@@ -166,6 +166,8 @@ pub async fn upstream_presets(_: AuthUser) -> Json<Vec<UpstreamConfig>> {
         p("Cloudflare", Udp, "1.1.1.1:53"),
         p("Cloudflare (DoH)", Doh, "https://cloudflare-dns.com/dns-query@1.1.1.1"),
         p("Cloudflare (DoT)", Dot, "one.one.one.one@1.1.1.1"),
+        p("Cloudflare Malware (DoH)", Doh, "https://security.cloudflare-dns.com/dns-query@1.1.1.2"),
+        p("Cloudflare Malware (DoT)", Dot, "security.cloudflare-dns.com@1.1.1.2"),
         p("Quad9", Udp, "9.9.9.9:53"),
         p("Quad9 (DoH)", Doh, "https://dns.quad9.net/dns-query@9.9.9.9"),
         p("Quad9 (DoT)", Dot, "dns.quad9.net@9.9.9.9"),

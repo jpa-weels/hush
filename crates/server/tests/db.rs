@@ -43,15 +43,7 @@ fn config_defaults_when_missing() {
 async fn migrations_and_seed() {
     let (_d, db) = open().await;
     let ups: Vec<_> = db.upstreams_all().await.unwrap().into_iter().map(|u| (u.name, u.kind, u.addr)).collect();
-    use addns::upstream::UpstreamKind::Udp;
-    assert_eq!(
-        ups,
-        vec![
-            ("Cloudflare Malware".to_string(), Udp, "1.1.1.2:53".to_string()),
-            ("Cloudflare Malware".to_string(), Udp, "1.0.0.2:53".to_string()),
-            ("Cloudflare".to_string(), Udp, "1.1.1.1:53".to_string()),
-        ]
-    );
+    assert_eq!(ups, doh_defaults());
     let lists = db.lists_all().await.unwrap();
     assert_eq!(lists.len(), 6);
     assert_eq!(lists.iter().filter(|l| l.enabled).count(), 5);
@@ -180,5 +172,51 @@ async fn database_from_tor_branch_still_gets_client_hidden() {
     let db = Db::open(&path).await.unwrap();
     db.client_hide("192.168.0.6").await.unwrap();
     let v: i64 = db.call(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).await.unwrap();
-    assert_eq!(v, 4);
+    assert_eq!(v, 5, "chega à última versão");
+}
+
+fn doh_defaults() -> Vec<(String, addns::upstream::UpstreamKind, String)> {
+    use addns::upstream::UpstreamKind::Doh;
+    vec![
+        ("Cloudflare Malware (DoH)".to_string(), Doh, "https://security.cloudflare-dns.com/dns-query@1.1.1.2".to_string()),
+        ("Cloudflare Malware (DoH)".to_string(), Doh, "https://security.cloudflare-dns.com/dns-query@1.0.0.2".to_string()),
+        ("Cloudflare (DoH)".to_string(), Doh, "https://cloudflare-dns.com/dns-query@1.1.1.1".to_string()),
+    ]
+}
+
+fn cfg(name: &str, kind: addns::upstream::UpstreamKind, addr: &str) -> addns::upstream::UpstreamConfig {
+    addns::upstream::UpstreamConfig { name: name.into(), kind, addr: addr.into() }
+}
+
+/// Reopens a database as if it were at `version`, to run the later migrations again.
+async fn reopen_at(dir: &tempfile::TempDir, db: Db, version: i64) -> Db {
+    db.call(move |c| c.pragma_update(None, "user_version", version)).await.unwrap();
+    drop(db);
+    Db::open(&dir.path().join("addns.db")).await.unwrap()
+}
+
+#[tokio::test]
+async fn old_udp_defaults_become_doh() {
+    use addns::upstream::UpstreamKind::Udp;
+    let (dir, db) = open().await;
+    db.upstreams_replace(vec![
+        cfg("Cloudflare Malware", Udp, "1.1.1.2:53"),
+        cfg("Cloudflare Malware", Udp, "1.0.0.2:53"),
+        cfg("Cloudflare", Udp, "1.1.1.1:53"),
+    ])
+    .await
+    .unwrap();
+    let db = reopen_at(&dir, db, 4).await;
+    let ups: Vec<_> = db.upstreams_all().await.unwrap().into_iter().map(|u| (u.name, u.kind, u.addr)).collect();
+    assert_eq!(ups, doh_defaults());
+}
+
+#[tokio::test]
+async fn upstreams_chosen_by_the_user_are_kept() {
+    use addns::upstream::UpstreamKind::Udp;
+    let (dir, db) = open().await;
+    db.upstreams_replace(vec![cfg("Cloudflare Malware", Udp, "1.1.1.2:53"), cfg("Quad9", Udp, "9.9.9.9:53")]).await.unwrap();
+    let db = reopen_at(&dir, db, 4).await;
+    let ups: Vec<_> = db.upstreams_all().await.unwrap().into_iter().map(|u| u.addr).collect();
+    assert_eq!(ups, vec!["1.1.1.2:53", "9.9.9.9:53"]);
 }
