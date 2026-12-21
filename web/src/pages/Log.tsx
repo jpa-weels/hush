@@ -13,7 +13,8 @@ export function LogPage() {
   const [client, setClient] = useState('')
   const [q, setQ] = useState('')
   const [onlyBlocked, setOnlyBlocked] = useState(false)
-  const [live, setLive] = useState(false)
+  // Starts on every time the page opens; turning it off lasts only until you leave.
+  const [live, setLive] = useState(true)
   const [more, setMore] = useState(true)
   // Rules added from this page: domain -> what the user chose. A rule also covers subdomains.
   const [over, setOver] = useState<Record<string, 'block' | 'allow'>>({})

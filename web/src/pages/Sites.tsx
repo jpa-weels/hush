@@ -81,12 +81,11 @@ function History() {
               {hits.map((h) => {
                 const active = open?.site === h.site && open?.client === h.client
                 return (
-                  <button key={`${h.site}-${h.client}`} className="nav-link" aria-current={active ? 'page' : undefined}
-                    style={{ height: 'auto', padding: '9px 12px', cursor: 'pointer', textAlign: 'left', borderColor: active ? undefined : 'var(--border)' }} onClick={() => setOpen(h)}>
+                  <button key={`${h.site}-${h.client}`} className={`visit-card${active ? ' active' : ''}`} aria-pressed={active} onClick={() => setOpen(h)}>
                     {Icons.sites}
                     <span>
-                      <span style={{ color: 'var(--text)', display: 'block' }}>{h.site}</span>
-                      <span style={{ fontSize: 12 }}>{h.client_name ?? h.client} · {fmtNum(h.visits)} consultas · desde {fmtDateTime(h.first_ts)}</span>
+                      <span className="visit-site">{h.site}</span>
+                      <span className="visit-meta">{h.client_name ?? h.client} · {fmtNum(h.visits)} consultas · desde {fmtDateTime(h.first_ts)}</span>
                     </span>
                   </button>
                 )
