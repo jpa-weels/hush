@@ -1,21 +1,32 @@
 import { useState } from 'react'
-import { api, type AiInfo, type AutoRow, type Settings } from '../api'
+import { api, type AiInfo, type AutoNow, type AutoRow, type Settings } from '../api'
 import { AiSeal, DomainActions, Empty, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
 import { fmtAgo, fmtNum } from '../format'
 import { navigate } from '../router'
 
+const NOW: Record<AutoNow, [string, string, string?]> = {
+  manual_block: ['Bloqueado por você', 'tag-blocked'],
+  manual_allow: ['Liberado por você', 'tag-allowed'],
+  list: ['Bloqueado pela lista', 'tag-blocked'],
+  list_exception: ['Liberado pela lista', 'tag-allowed'],
+  ai_block: ['', ''],
+  ai_allow: ['', ''],
+  auto: ['Bloqueado pelo Automático', 'tag-auto'],
+  auto_marked: ['Suspeito (só marcado)', 'tag-auto'],
+  none: ['Liberado', 'tag-allowed', 'Foi bloqueado antes por engano. Hoje passa normal.'],
+}
+
+const BLOCKED: AutoNow[] = ['manual_block', 'list', 'ai_block', 'auto']
+
 function Situation({ r, aiOn }: { r: AutoRow; aiOn: boolean }) {
-  if (r.ai) return <AiSeal block={r.ai.block} reason={r.ai.reason} category={r.ai.category} />
-  if (!r.caught_now) return (
-    <div className="stack" style={{ gap: 4, alignItems: 'flex-start' }}>
-      <span className="tag">Não é mais pego</span>
-      <span className="ai-queue">Liberado: a detecção mudou</span>
-    </div>
-  )
+  if ((r.now === 'ai_block' || r.now === 'ai_allow') && r.ai) return <AiSeal block={r.now === 'ai_block'} reason={r.ai.reason} category={r.ai.category} />
+  const [label, cls, hint] = NOW[r.now]
+  const waiting = aiOn && !r.ai && (r.now === 'auto' || r.now === 'auto_marked')
   return (
     <div className="stack" style={{ gap: 4, alignItems: 'flex-start' }}>
-      <span className="tag tag-auto">{r.kind === 'auto' ? 'Bloqueado' : 'Só marcado'}</span>
-      {aiOn && <span className="ai-queue">Esperando a IA</span>}
+      <span className={`tag ${cls}`}>{label}</span>
+      {waiting && <span className="ai-queue">Esperando a IA</span>}
+      {hint && <span className="ai-queue">{hint}</span>}
     </div>
   )
 }
@@ -55,9 +66,10 @@ function AiStatus({ ai, waiting, onDone }: { ai: AiInfo; waiting: number; onDone
 }
 
 export function AutoPage() {
-  const rows = useLoad(() => api<AutoRow[]>('/auto'))
+  // Refreshes by itself: blocks, releases and AI verdicts show up without reloading the page.
+  const rows = useLoad(() => api<AutoRow[]>('/auto'), [], 5000)
   const settings = useLoad(() => api<Settings>('/settings'))
-  const ai = useLoad(() => api<AiInfo>('/ai'))
+  const ai = useLoad(() => api<AiInfo>('/ai'), [], 5000)
   const s = settings.data
   const aiOn = !!ai.data && ai.data.enabled && ai.data.key_set
 
@@ -91,7 +103,7 @@ export function AutoPage() {
             </div>
             <Seg label="Rigor" value={String(s.auto.threshold)} onChange={(t) => save({ ...s, auto: { ...s.auto, threshold: Number(t) } })} options={[['80', 'Leve'], ['60', 'Normal'], ['40', 'Rigoroso']]} />
           </div>
-          {ai.data && <AiStatus ai={ai.data} waiting={rows.data?.filter((r) => r.caught_now && !r.ai).length ?? 0} onDone={() => { rows.reload(); ai.reload() }} />}
+          {ai.data && <AiStatus ai={ai.data} waiting={rows.data?.filter((r) => (r.now === 'auto' || r.now === 'auto_marked') && !r.ai).length ?? 0} onDone={() => { rows.reload(); ai.reload() }} />}
         </div>
       )}
       <div className="table-wrap appear" style={{ '--d': '0.1s' } as React.CSSProperties}>
@@ -100,9 +112,9 @@ export function AutoPage() {
             <thead><tr><th>Domínio</th><th>Situação</th><th>Pontos</th><th>Consultas</th><th>Última vez</th><th /></tr></thead>
             <tbody>
               {rows.data?.map((r) => {
-                const blocked = r.ai ? r.ai.block : r.caught_now && r.kind === 'auto'
+                const blocked = BLOCKED.includes(r.now)
                 return (
-                  <tr key={r.domain} style={!r.ai && !r.caught_now ? { opacity: 0.6 } : undefined}>
+                  <tr key={r.domain} style={r.now === 'none' ? { opacity: 0.6 } : undefined}>
                     <td className="domain">
                       {r.domain}
                       {r.ai && <div className="ai-reason">{r.ai.reason}</div>}
@@ -111,7 +123,11 @@ export function AutoPage() {
                     <td className="num">{r.score || '·'}</td>
                     <td className="num dim">{fmtNum(r.count)}</td>
                     <td className="dim">{fmtAgo(r.last_ts)}</td>
-                    <td className="actions"><DomainActions domain={r.domain} blocked={blocked} onDone={rows.reload} /></td>
+                    <td className="actions"><DomainActions domain={r.domain} blocked={blocked} onDone={(kind) => {
+                      // Shows the new situation at once; the reload confirms it.
+                      rows.setData((rows.data ?? []).map((x) => (x.domain === r.domain ? { ...x, now: kind === 'block' ? 'manual_block' : 'manual_allow' } : x)))
+                      rows.reload()
+                    }} /></td>
                   </tr>
                 )
               })}

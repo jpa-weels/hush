@@ -91,7 +91,10 @@ export interface AutoRow {
   ai: Omit<AiVerdict, 'domain'> | null
   /** The Automático still catches it today (old rows may come from an older version). */
   caught_now: boolean
+  /** What happens to it today, in the same order as the DNS. */
+  now: AutoNow
 }
+export type AutoNow = 'manual_block' | 'manual_allow' | 'list' | 'list_exception' | 'ai_block' | 'ai_allow' | 'auto' | 'auto_marked' | 'none'
 export interface AiInfo { enabled: boolean; model: string; key_set: boolean; key_hint: string | null; verdicts: number; pending: number; last_error: string | null }
 
 export interface Pause { paused: boolean; until: number | null }

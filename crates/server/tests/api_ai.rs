@@ -191,3 +191,43 @@ async fn old_auto_rows_say_if_they_are_still_caught_and_can_be_analyzed_now() {
     assert_eq!(row(&v, "ads.tracking.shop.com")["ai"]["block"], true);
     assert!(row(&v, "push.apple.com")["ai"].is_null());
 }
+
+#[tokio::test]
+async fn automatico_rows_carry_the_current_situation() {
+    let a = ready().await;
+    let mut input = addns_core::engine::EngineInput::default();
+    input.auto = addns_core::auto::AutoConfig { mode: addns_core::auto::AutoMode::Block, threshold: 40 };
+    a.api.app.engine.store(std::sync::Arc::new(addns_core::engine::Engine::build(input)));
+    let now = addns::db::now_ms();
+    a.api
+        .app
+        .db
+        .call(move |c| {
+            let ins = "INSERT INTO query_log (ts_ms, client, domain, qtype, action, reason, upstream, elapsed_us, cached) VALUES (?1, '192.168.0.5', ?2, 1, 'block', ?3, NULL, 1, 0)";
+            for (d, s) in [("iphone-ld.apple.com", 40), ("ads.tracking.shop.com", 65), ("ads.other.com", 45)] {
+                c.execute(ins, rusqlite::params![now - 9000, d, format!(r#"{{"kind":"auto","score":{s}}}"#)])?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let situation = |v: &serde_json::Value, d: &str| v.as_array().unwrap().iter().find(|r| r["domain"] == d).unwrap()["now"].clone();
+
+    let (_, v, _) = a.call(Method::GET, "/api/auto", None).await;
+    assert_eq!(situation(&v, "iphone-ld.apple.com"), "none", "passa normal hoje");
+    assert_eq!(situation(&v, "ads.tracking.shop.com"), "auto");
+
+    // Block and allow from the page: the row follows right away.
+    a.call(Method::POST, "/api/rules", Some(json!({"kind": "block", "domain": "iphone-ld.apple.com"}))).await;
+    a.call(Method::POST, "/api/rules", Some(json!({"kind": "allow", "domain": "ads.tracking.shop.com"}))).await;
+    a.call(Method::POST, "/api/ai/review", Some(json!({"domains": ["ads.other.com"]}))).await;
+    let (_, v, _) = a.call(Method::GET, "/api/auto", None).await;
+    assert_eq!(situation(&v, "iphone-ld.apple.com"), "manual_block");
+    assert_eq!(situation(&v, "ads.tracking.shop.com"), "manual_allow");
+    assert_eq!(situation(&v, "ads.other.com"), "ai_block");
+
+    // A rule of the user beats the AI.
+    a.call(Method::POST, "/api/rules", Some(json!({"kind": "allow", "domain": "ads.other.com"}))).await;
+    let (_, v, _) = a.call(Method::GET, "/api/auto", None).await;
+    assert_eq!(situation(&v, "ads.other.com"), "manual_allow");
+}

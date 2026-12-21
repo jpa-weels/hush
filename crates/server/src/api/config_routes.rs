@@ -291,11 +291,37 @@ pub struct AutoRow {
     /// Would the Automático catch it today? Old rows can come from an older,
     /// stricter version: those never reach the AI queue again.
     caught_now: bool,
+    /// What happens to it today, same order as the DNS: manual_block,
+    /// manual_allow, list, list_exception, ai_block, ai_allow, auto,
+    /// auto_marked or none (passes).
+    now: &'static str,
 }
 
 /// The Automático (name heuristic) catches it now, and no rule or list decides it first.
 pub fn caught_by_auto(engine: &addns_core::engine::Engine, domain: &str) -> bool {
     matches!(engine.decide(domain).reason, addns_core::engine::Reason::Auto { .. } | addns_core::engine::Reason::AutoMarked { .. })
+}
+
+/// Today's decision for a domain, as the DNS would take it.
+pub fn situation(engine: &addns_core::engine::Engine, ai: &crate::ai::Ai, domain: &str) -> &'static str {
+    use addns_core::engine::Reason;
+    let reason = engine.decide(domain).reason;
+    if matches!(reason, Reason::None | Reason::Auto { .. } | Reason::AutoMarked { .. }) {
+        match ai.lookup(domain) {
+            Some(true) => return "ai_block",
+            Some(false) => return "ai_allow",
+            None => {}
+        }
+    }
+    match reason {
+        Reason::ManualBlock => "manual_block",
+        Reason::ManualAllow => "manual_allow",
+        Reason::List { .. } => "list",
+        Reason::ListException { .. } => "list_exception",
+        Reason::Auto { .. } => "auto",
+        Reason::AutoMarked { .. } => "auto_marked",
+        _ => "none",
+    }
 }
 
 pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<AutoRow>>> {
@@ -324,7 +350,7 @@ pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResu
                     })),
                     None => None,
                 };
-                Ok(AutoRow { domain: r.get(0)?, kind: r.get(1)?, score: r.get(2)?, count: r.get(3)?, last_ts: r.get(4)?, ai, caught_now: false })
+                Ok(AutoRow { domain: r.get(0)?, kind: r.get(1)?, score: r.get(2)?, count: r.get(3)?, last_ts: r.get(4)?, ai, caught_now: false, now: "none" })
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })
@@ -332,6 +358,7 @@ pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResu
     let engine = api.app.engine.load();
     for r in &mut rows {
         r.caught_now = caught_by_auto(&engine, &r.domain);
+        r.now = situation(&engine, &api.app.ai, &r.domain);
     }
     Ok(Json(rows))
 }

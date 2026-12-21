@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { addRule, type Reason } from '../api'
+import { addRule, ApiError, type Reason } from '../api'
 import { Icons } from '../icons'
 
 // ---- toast ----
@@ -125,7 +125,12 @@ export function DomainActions({ domain, blocked, onDone }: { domain: string; blo
   const run = async (kind: 'block' | 'allow') => {
     setBusy(true)
     try {
-      await addRule(kind, domain)
+      try {
+        await addRule(kind, domain)
+      } catch (e) {
+        // Already like that (409): the click still did what was asked.
+        if (!(e instanceof ApiError && e.status === 409)) throw e
+      }
       toast(kind === 'block' ? `${domain} bloqueado` : `${domain} liberado`)
       setIsBlocked(kind === 'block')
       onDone?.(kind)
