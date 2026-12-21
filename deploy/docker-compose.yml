@@ -1,0 +1,16 @@
+services:
+  addns:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: addns
+    restart: always
+    # Rede host é obrigatória: sem ela o Docker troca o IP dos aparelhos pelo
+    # IP interno dele e todos aparecem como um aparelho só (quebra Sites e Aparelhos).
+    network_mode: host
+    volumes:
+      - addns-data:/var/lib/addns
+      # - ./config.toml:/etc/addns/config.toml:ro
+
+volumes:
+  addns-data:
