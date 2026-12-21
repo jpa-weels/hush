@@ -114,6 +114,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// Serializes engine rebuilds so a slower, older rebuild never overwrites a newer one.
     pub rebuild_lock: tokio::sync::Mutex<()>,
+    /// OpenAI review of what the Automático flags.
+    pub ai: crate::ai::Ai,
     paused_until_ms: std::sync::atomic::AtomicI64,
 }
 
@@ -147,6 +149,7 @@ impl AppState {
             metrics: Metrics::default(),
             data_dir,
             rebuild_lock: tokio::sync::Mutex::new(()),
+            ai: crate::ai::Ai::default(),
             paused_until_ms: std::sync::atomic::AtomicI64::new(0),
         }
     }

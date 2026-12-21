@@ -14,7 +14,7 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use crate::db::now_ms;
 use crate::db::querylog::QueryEvent;
 use crate::state::{AppState, BlockingMode, Metrics};
-use addns_core::engine::{Action, Reason};
+use addns_core::engine::{Action, Decision, Reason};
 
 const BLOCKED_TTL: u32 = 10;
 
@@ -201,6 +201,16 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
 
     let engine = state.engine.load();
     let mut decision = engine.decide(&domain);
+    // The AI only acts where no rule or list decided: it confirms or undoes the
+    // Automático, and blocks what a recording found.
+    if matches!(decision.reason, Reason::None | Reason::Auto { .. } | Reason::AutoMarked { .. }) {
+        match state.ai.lookup(&domain) {
+            Some(true) => decision = Decision { action: Action::Block, reason: Reason::AiBlock },
+            Some(false) => decision = Decision { action: Action::Allow, reason: Reason::AiAllow },
+            None if decision.reason != Reason::None => state.ai.enqueue(&domain),
+            None => {}
+        }
+    }
     let paused = state.paused_until().is_some();
     if paused && decision.action == Action::Block {
         decision.action = Action::Allow;

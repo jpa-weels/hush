@@ -96,6 +96,17 @@ UPDATE upstreams SET
         ELSE 'https://cloudflare-dns.com/dns-query@1.1.1.1' END
 WHERE (SELECT group_concat(kind || ' ' || addr, ',') FROM (SELECT kind, addr FROM upstreams ORDER BY position))
     = 'udp 1.1.1.2:53,udp 1.0.0.2:53,udp 1.1.1.1:53';
+"#, r#"
+-- 6: OpenAI verdicts (block or release), one per domain, kept until cleared.
+CREATE TABLE IF NOT EXISTS ai_verdicts (
+    domain TEXT PRIMARY KEY,
+    block INTEGER NOT NULL,
+    category TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    source TEXT NOT NULL,
+    model TEXT NOT NULL,
+    ts_ms INTEGER NOT NULL
+);
 "#];
 
 impl Db {

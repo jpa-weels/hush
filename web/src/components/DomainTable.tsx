@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { addRule, type SiteDomain } from '../api'
-import { Empty, toast } from './ui'
+import { addRule, type AiVerdict, type SiteDomain } from '../api'
+import { AiSeal, Empty, toast } from './ui'
 import { fmtNum } from '../format'
 import { Icons } from '../icons'
 
@@ -10,10 +10,12 @@ const STATUS: Record<SiteDomain['status'], [string, string]> = {
   blocked_manual: ['Bloqueado por você', 'tag-blocked'],
   blocked_auto: ['Bloqueado automático', 'tag-auto'],
   marked_auto: ['Suspeito', 'tag-auto'],
+  blocked_ai: ['Bloqueado pela IA', 'tag-ai'],
+  allowed_ai: ['Liberado pela IA', 'tag-ai'],
 }
 
 /** Domains used by a site, with block / allow actions. */
-export function DomainTable({ rows, onChange }: { rows: SiteDomain[]; onChange?: () => void }) {
+export function DomainTable({ rows, onChange, ai = {} }: { rows: SiteDomain[]; onChange?: () => void; ai?: Record<string, AiVerdict> }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [over, setOver] = useState<Record<string, SiteDomain['status']>>({})
   if (rows.length === 0) return <Empty title="Nenhum domínio encontrado">Abra o site no aparelho e tente de novo.</Empty>
@@ -53,9 +55,12 @@ export function DomainTable({ rows, onChange }: { rows: SiteDomain[]; onChange?:
                     {r.domain}
                     {r.known_ad && <span className="tag tag-ad">Anúncio conhecido</span>}
                   </div>
+                  {ai[r.domain] && status.endsWith('_ai') && <div className="ai-reason">{ai[r.domain].reason}</div>}
                 </td>
                 <td className="dim num">{fmtNum(r.count)}</td>
-                <td><span className={`tag ${cls}`}>{label}</span></td>
+                <td>{status.endsWith('_ai')
+                  ? <AiSeal block={status === 'blocked_ai'} reason={ai[r.domain]?.reason} category={ai[r.domain]?.category} />
+                  : <span className={`tag ${cls}`}>{label}</span>}</td>
                 <td className="actions">
                   <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
                     {blocked ? (

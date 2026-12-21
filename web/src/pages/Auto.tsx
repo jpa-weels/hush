@@ -1,11 +1,42 @@
-import { api, type AutoRow, type Settings } from '../api'
-import { DomainActions, Empty, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
+import { api, type AiInfo, type AutoRow, type Settings } from '../api'
+import { AiSeal, DomainActions, Empty, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
 import { fmtAgo, fmtNum } from '../format'
+import { navigate } from '../router'
+
+function Situation({ r, aiOn }: { r: AutoRow; aiOn: boolean }) {
+  if (r.ai) return <AiSeal block={r.ai.block} reason={r.ai.reason} category={r.ai.category} />
+  return (
+    <div className="stack" style={{ gap: 4, alignItems: 'flex-start' }}>
+      <span className="tag tag-auto">{r.kind === 'auto' ? 'Bloqueado' : 'Só marcado'}</span>
+      {aiOn && <span className="ai-queue">Esperando a IA</span>}
+    </div>
+  )
+}
+
+function AiStatus({ ai }: { ai: AiInfo }) {
+  const on = ai.enabled && ai.key_set
+  return (
+    <div className="row">
+      <div style={{ flex: '1 1 260px' }}>
+        <h2 className="section" style={{ marginBottom: 4 }}>Revisão pela IA</h2>
+        <p className="dim" style={{ fontSize: 13 }}>
+          {on
+            ? <>A OpenAI ({ai.model}) confere cada domínio que o Automático pega e decide se fica bloqueado. {fmtNum(ai.verdicts)} já analisados{ai.pending ? `, ${ai.pending} na fila` : ''}.</>
+            : 'Desligada. Com ela ligada, a OpenAI confere o que o Automático pega e libera o que for serviço normal.'}
+        </p>
+        {on && ai.last_error && <p className="error-text" style={{ fontSize: 13, marginTop: 6 }}>Último erro: {ai.last_error}</p>}
+      </div>
+      <button className="btn btn-ghost" onClick={() => navigate('/configuracoes')}>{on ? 'Ajustar' : 'Ligar em Configurações'}</button>
+    </div>
+  )
+}
 
 export function AutoPage() {
   const rows = useLoad(() => api<AutoRow[]>('/auto'))
   const settings = useLoad(() => api<Settings>('/settings'))
+  const ai = useLoad(() => api<AiInfo>('/ai'))
   const s = settings.data
+  const aiOn = !!ai.data && ai.data.enabled && ai.data.key_set
 
   const save = async (next: Settings) => {
     try {
@@ -20,7 +51,7 @@ export function AutoPage() {
   return (
     <>
       <PageHead title="Detecção" accent="automática" lede="Domínios que não estão em lista nenhuma, mas têm cara de anúncio ou rastreador pelo nome." />
-      <ErrorNote error={rows.error ?? settings.error} />
+      <ErrorNote error={rows.error ?? settings.error ?? ai.error} />
       {s && (
         <div className="card stack appear" style={{ marginBottom: 16 }}>
           <div className="row">
@@ -37,6 +68,7 @@ export function AutoPage() {
             </div>
             <Seg label="Rigor" value={String(s.auto.threshold)} onChange={(t) => save({ ...s, auto: { ...s.auto, threshold: Number(t) } })} options={[['80', 'Leve'], ['60', 'Normal'], ['40', 'Rigoroso']]} />
           </div>
+          {ai.data && <AiStatus ai={ai.data} />}
         </div>
       )}
       <div className="table-wrap appear" style={{ '--d': '0.1s' } as React.CSSProperties}>
@@ -44,16 +76,22 @@ export function AutoPage() {
           <table>
             <thead><tr><th>Domínio</th><th>Situação</th><th>Pontos</th><th>Consultas</th><th>Última vez</th><th /></tr></thead>
             <tbody>
-              {rows.data?.map((r) => (
-                <tr key={`${r.domain}-${r.kind}`}>
-                  <td className="domain">{r.domain}</td>
-                  <td><span className="tag tag-auto">{r.kind === 'auto' ? 'Bloqueado' : 'Só marcado'}</span></td>
-                  <td className="num">{r.score}</td>
-                  <td className="num dim">{fmtNum(r.count)}</td>
-                  <td className="dim">{fmtAgo(r.last_ts)}</td>
-                  <td className="actions"><DomainActions domain={r.domain} blocked={r.kind === 'auto'} onDone={rows.reload} /></td>
-                </tr>
-              ))}
+              {rows.data?.map((r) => {
+                const blocked = r.ai ? r.ai.block : r.kind === 'auto'
+                return (
+                  <tr key={r.domain}>
+                    <td className="domain">
+                      {r.domain}
+                      {r.ai && <div className="ai-reason">{r.ai.reason}</div>}
+                    </td>
+                    <td><Situation r={r} aiOn={aiOn} /></td>
+                    <td className="num">{r.score || '·'}</td>
+                    <td className="num dim">{fmtNum(r.count)}</td>
+                    <td className="dim">{fmtAgo(r.last_ts)}</td>
+                    <td className="actions"><DomainActions domain={r.domain} blocked={blocked} onDone={rows.reload} /></td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         )}

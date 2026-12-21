@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, type SiteDomain, type SiteHit } from '../api'
+import { api, type AiInfo, type AiVerdict, type SiteDomain, type SiteHit } from '../api'
 import { DomainTable } from '../components/DomainTable'
-import { Empty, ErrorNote, PageHead, Seg, toast } from '../components/ui'
+import { Empty, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
 import { fmtDateTime, fmtNum } from '../format'
 import { useClients } from '../hooks'
 import { Icons } from '../icons'
@@ -109,6 +109,10 @@ function Recorder() {
   const [rec, setRec] = useState<{ id: number; start: number } | null>(null)
   const [now, setNow] = useState(Date.now())
   const [rows, setRows] = useState<SiteDomain[] | null>(null)
+  const ai = useLoad(() => api<AiInfo>('/ai'))
+  const aiOn = !!ai.data && ai.data.enabled && ai.data.key_set
+  const [verdicts, setVerdicts] = useState<Record<string, AiVerdict>>({})
+  const [analyzing, setAnalyzing] = useState(false)
 
   useEffect(() => {
     if (!rec) return
@@ -128,11 +132,34 @@ function Recorder() {
   const stop = async () => {
     if (!rec) return
     try {
-      setRows(await api<SiteDomain[]>(`/record/${rec.id}/stop`, { method: 'POST' }))
+      const got = await api<SiteDomain[]>(`/record/${rec.id}/stop`, { method: 'POST' })
+      setRows(got)
+      setVerdicts({})
+      setRec(null)
+      if (aiOn) await analyze(got)
     } catch (e) {
       toast((e as Error).message)
     }
     setRec(null)
+  }
+
+  /** Lists and rules already decided the rest; the AI looks at what is left. */
+  const analyze = async (got: SiteDomain[]) => {
+    const open = got.filter((r) => ['allowed', 'marked_auto', 'blocked_auto', 'allowed_ai', 'blocked_ai'].includes(r.status))
+    if (open.length === 0) return
+    setAnalyzing(true)
+    try {
+      const v = await api<AiVerdict[]>('/ai/review', { method: 'POST', body: { domains: open.map((r) => r.domain) } })
+      const map = Object.fromEntries(v.map((x) => [x.domain, x]))
+      setVerdicts(map)
+      setRows(got.map((r) => (map[r.domain] && open.includes(r) ? { ...r, status: map[r.domain].block ? 'blocked_ai' : 'allowed_ai' } : r)))
+      const n = v.filter((x) => x.block).length
+      toast(n ? `A IA bloqueou ${n} ${n === 1 ? 'domínio' : 'domínios'}` : 'A IA não achou anúncios nessa gravação')
+    } catch (e) {
+      toast(`A IA não conseguiu analisar: ${(e as Error).message}`)
+    } finally {
+      setAnalyzing(false)
+    }
   }
   const secs = rec ? Math.floor((now - rec.start) / 1000) : 0
 
@@ -144,6 +171,7 @@ function Recorder() {
           <li>Escolha o aparelho e clique em Gravar.</li>
           <li>Abra o site nesse aparelho e navegue um pouco.</li>
           <li>Volte aqui e clique em Parar. A gravação para sozinha em 10 minutos.</li>
+          <li>{aiOn ? 'Ao parar, a IA analisa os domínios e bloqueia os anúncios e rastreadores.' : 'Com a IA ligada em Configurações, ela analisa a gravação e bloqueia os anúncios sozinha.'}</li>
         </ol>
         <div className="row">
           <select className="select" value={client} onChange={(e) => setClient(e.target.value)} disabled={!!rec} aria-label="Aparelho">
@@ -159,8 +187,8 @@ function Recorder() {
       </div>
       {rows && (
         <div className="card">
-          <h2 className="section">Domínios gravados <span>{rows.length}</span></h2>
-          <DomainTable rows={rows} />
+          <h2 className="section">Domínios gravados <span>{analyzing ? 'a IA está analisando…' : rows.length}</span></h2>
+          <DomainTable rows={rows} ai={verdicts} />
         </div>
       )}
     </div>

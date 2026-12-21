@@ -34,6 +34,8 @@ export type Reason =
   | { kind: 'auto_marked'; score: number }
   | { kind: 'cname'; target: string }
   | { kind: 'paused' }
+  | { kind: 'ai_block' }
+  | { kind: 'ai_allow' }
 
 export interface Summary {
   total_today: number
@@ -76,9 +78,19 @@ export interface Settings {
   retention_days: number
 }
 export interface SiteHit { site: string; client: string; client_name: string | null; first_ts: number; visits: number }
-export type DomainStatus = 'allowed' | 'blocked_list' | 'blocked_manual' | 'blocked_auto' | 'marked_auto'
+export type DomainStatus = 'allowed' | 'blocked_list' | 'blocked_manual' | 'blocked_auto' | 'marked_auto' | 'blocked_ai' | 'allowed_ai'
 export interface SiteDomain { domain: string; registrable: string | null; count: number; status: DomainStatus; known_ad: boolean }
-export interface AutoRow { domain: string; kind: 'auto' | 'auto_marked'; score: number; count: number; last_ts: number }
+export type AiCategory = 'ad' | 'tracker' | 'malware' | 'normal' | 'unsure'
+export interface AiVerdict { domain: string; block: boolean; category: AiCategory; reason: string; source: 'auto' | 'recording'; model: string; ts_ms: number }
+export interface AutoRow {
+  domain: string
+  kind: 'auto' | 'auto_marked' | 'ai_block' | 'ai_allow'
+  score: number
+  count: number
+  last_ts: number
+  ai: Omit<AiVerdict, 'domain'> | null
+}
+export interface AiInfo { enabled: boolean; model: string; key_set: boolean; key_hint: string | null; verdicts: number; pending: number; last_error: string | null }
 
 export interface Pause { paused: boolean; until: number | null }
 export const pauseBlocking = (minutes: number | null) => api<void>('/pause', { method: 'POST', body: minutes === null ? {} : { minutes } })

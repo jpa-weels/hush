@@ -280,10 +280,14 @@ pub async fn pause_delete(_: AuthUser, State(api): State<Arc<ApiState>>) -> Stat
 #[derive(Serialize)]
 pub struct AutoRow {
     domain: String,
+    /// Latest situation: auto, auto_marked, ai_block or ai_allow.
     kind: String,
+    /// Highest Automático score seen (0 when only the AI saw it).
     score: i64,
     count: i64,
     last_ts: i64,
+    /// The AI verdict, when there is one.
+    ai: Option<Value>,
 }
 
 pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<AutoRow>>> {
@@ -292,13 +296,27 @@ pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResu
         .app
         .db
         .call(move |c| {
+            // One row per domain; `kind` comes from the newest query (SQLite takes
+            // bare columns from the row that holds MAX(ts_ms)).
             let mut st = c.prepare(
-                "SELECT domain, json_extract(reason, '$.kind') AS k, MAX(json_extract(reason, '$.score')), COUNT(*), MAX(ts_ms)
-                 FROM query_log WHERE ts_ms >= ?1 AND json_extract(reason, '$.kind') IN ('auto', 'auto_marked')
-                 GROUP BY domain, k ORDER BY COUNT(*) DESC LIMIT 500",
+                "SELECT q.domain, q.k, q.score, q.n, q.last, v.block, v.category, v.reason, v.source, v.model, v.ts_ms
+                 FROM (SELECT domain, json_extract(reason, '$.kind') AS k, COALESCE(MAX(json_extract(reason, '$.score')), 0) AS score,
+                              COUNT(*) AS n, MAX(ts_ms) AS last
+                       FROM query_log WHERE ts_ms >= ?1 AND json_extract(reason, '$.kind') IN ('auto', 'auto_marked', 'ai_block', 'ai_allow')
+                       GROUP BY domain) q
+                 LEFT JOIN ai_verdicts v ON v.domain = q.domain
+                 ORDER BY q.n DESC LIMIT 500",
             )?;
             let rows = st.query_map([since], |r| {
-                Ok(AutoRow { domain: r.get(0)?, kind: r.get(1)?, score: r.get(2)?, count: r.get(3)?, last_ts: r.get(4)? })
+                let block: Option<bool> = r.get(5)?;
+                let ai = match block {
+                    Some(block) => Some(json!({
+                        "block": block, "category": r.get::<_, String>(6)?, "reason": r.get::<_, String>(7)?,
+                        "source": r.get::<_, String>(8)?, "model": r.get::<_, String>(9)?, "ts_ms": r.get::<_, i64>(10)?,
+                    })),
+                    None => None,
+                };
+                Ok(AutoRow { domain: r.get(0)?, kind: r.get(1)?, score: r.get(2)?, count: r.get(3)?, last_ts: r.get(4)?, ai })
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })

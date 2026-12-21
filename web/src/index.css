@@ -177,6 +177,12 @@ td.actions { text-align: right; white-space: nowrap; }
 .tag svg { width: 12px; height: 12px; }
 .tag-blocked { color: #ffc3a5; border-color: rgba(231,102,36,0.45); background: rgba(231,102,36,0.1); }
 .tag-allowed { color: #b5d6ff; border-color: rgba(51,140,237,0.4); background: rgba(51,140,237,0.08); }
+.link-btn { border: 0; padding: 0; background: none; color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; }
+.link-btn:hover { color: var(--text); }
+.tag-ai { color: #d6c8ff; border-color: rgba(139,92,246,0.55); background: rgba(139,92,246,0.14); }
+.tag-ai.tag-ai-ok { color: #bfe9cf; border-color: rgba(52,168,103,0.5); background: rgba(52,168,103,0.12); }
+.ai-reason { margin-top: 4px; font-family: inherit; font-size: 12px; color: var(--muted); white-space: normal; }
+.ai-queue { font-size: 12px; color: var(--faint); }
 .tag-auto { color: #f3d58a; border-color: rgba(210,142,5,0.45); background: rgba(210,142,5,0.1); }
 .tag-ad { color: #fff; border-color: rgba(231,102,36,0.7); background: rgba(231,102,36,0.28); }
 

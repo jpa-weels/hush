@@ -67,6 +67,7 @@ pub async fn start() -> anyhow::Result<Running> {
     let log = LogWriter::spawn(db.clone(), 50_000);
     let state = Arc::new(AppState::new(db, Box::new(forwarder), settings, log, config.data_dir.clone()));
 
+    addns::ai::load(&state).await?;
     addns::updater::rebuild_engine(&state).await?;
     addns::dns::run_dns(state.clone(), &config.dns_listen).await?;
     addns::updater::spawn_scheduler(state.clone());
@@ -84,6 +85,7 @@ pub async fn start() -> anyhow::Result<Running> {
         }
     });
     spawn_retention(state.clone());
+    addns::ai::spawn_worker(state.clone());
     Ok(Running { state, api, panel_url })
 }
 

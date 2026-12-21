@@ -269,8 +269,17 @@ pub struct SiteDomain {
     first_ts: i64,
 }
 
-fn status_of(engine: &Engine, domain: &str) -> &'static str {
-    match engine.decide(domain).reason {
+fn status_of(engine: &Engine, ai: &crate::ai::Ai, domain: &str) -> &'static str {
+    let reason = engine.decide(domain).reason;
+    // Same order as the DNS: the AI acts only where no rule or list decided.
+    if matches!(reason, Reason::None | Reason::Auto { .. } | Reason::AutoMarked { .. }) {
+        match ai.lookup(domain) {
+            Some(true) => return "blocked_ai",
+            Some(false) => return "allowed_ai",
+            None => {}
+        }
+    }
+    match reason {
         Reason::List { .. } => "blocked_list",
         Reason::ManualBlock => "blocked_manual",
         Reason::Auto { .. } => "blocked_auto",
@@ -304,7 +313,7 @@ async fn aggregate(api: &ApiState, intervals: Vec<(String, i64, i64)>) -> ApiRes
         .into_iter()
         .map(|(domain, count, first_ts)| SiteDomain {
             registrable: registrable(&domain),
-            status: status_of(&engine, &domain),
+            status: status_of(&engine, &api.app.ai, &domain),
             known_ad: engine.is_known_ad(&domain),
             domain,
             count,

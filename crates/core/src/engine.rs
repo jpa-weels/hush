@@ -28,6 +28,10 @@ pub enum Reason {
     Auto { score: u32 },
     AutoMarked { score: u32 },
     Cname { target: String },
+    /// The AI reviewed this domain and blocked it (Automático or a recording).
+    AiBlock,
+    /// The AI reviewed this domain and released it.
+    AiAllow,
     /// Blocking paused from the panel: would be blocked, was answered normally.
     Paused,
 }

@@ -87,11 +87,26 @@ export function reasonText(r: Reason, listNames: Record<number, string> = {}): s
     case 'auto_marked': return 'Suspeito (só marcado)'
     case 'cname': return `Disfarçado (CNAME para ${r.target})`
     case 'paused': return 'Bloqueio pausado'
+    case 'ai_block': return 'Bloqueado pela IA'
+    case 'ai_allow': return 'Liberado pela IA'
     default: return ''
   }
 }
 
+const CATEGORY: Record<string, string> = { ad: 'Anúncio', tracker: 'Rastreador', malware: 'Golpe ou malware', normal: 'Serviço normal', unsure: 'Incerto' }
+
+/** Seal that marks a decision taken by the AI. `reason` shows on hover. */
+export function AiSeal({ block, reason, category }: { block: boolean; reason?: string; category?: string }) {
+  const tip = [category ? CATEGORY[category] ?? category : null, reason].filter(Boolean).join(': ')
+  return (
+    <span className={`tag tag-ai${block ? '' : ' tag-ai-ok'}`} title={tip || undefined}>
+      {Icons.auto}IA · {block ? 'Bloqueado' : 'Liberado'}
+    </span>
+  )
+}
+
 export function ActionTag({ action, reason }: { action: 'allow' | 'block'; reason: Reason }) {
+  if (reason.kind === 'ai_block' || reason.kind === 'ai_allow') return <AiSeal block={reason.kind === 'ai_block'} />
   if (action === 'block') {
     const auto = reason.kind === 'auto'
     return <span className={`tag ${auto ? 'tag-auto' : 'tag-blocked'}`}>{Icons.block}{auto ? 'Automático' : 'Bloqueado'}</span>

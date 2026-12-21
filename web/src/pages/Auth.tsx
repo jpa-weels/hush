@@ -3,14 +3,14 @@ import { api } from '../api'
 import { Icons, Logo } from '../icons'
 
 /** Password field with an eye button to show what was typed. */
-function PasswordInput({ id, value, onChange, autoComplete, minLength }: {
-  id: string; value: string; onChange: (v: string) => void; autoComplete: string; minLength?: number
+export function PasswordInput({ id, value, onChange, autoComplete, minLength, required = true, placeholder }: {
+  id: string; value: string; onChange: (v: string) => void; autoComplete: string; minLength?: number; required?: boolean; placeholder?: string
 }) {
   const [show, setShow] = useState(false)
   return (
     <div className="pw-wrap">
       <input id={id} className="input" type={show ? 'text' : 'password'} autoComplete={autoComplete} value={value}
-        onChange={(e) => onChange(e.target.value)} required minLength={minLength} />
+        onChange={(e) => onChange(e.target.value)} required={required} minLength={minLength} placeholder={placeholder} />
       <button type="button" className="pw-eye" onClick={() => setShow((v) => !v)}
         aria-label={show ? 'Esconder senha' : 'Mostrar senha'} aria-pressed={show} title={show ? 'Esconder senha' : 'Mostrar senha'}>
         {show ? Icons.eyeOff : Icons.eye}

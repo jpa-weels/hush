@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { api, type Settings } from '../api'
-import { ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
+import { api, type AiInfo, type Settings } from '../api'
+import { ErrorNote, PageHead, Seg, Switch, toast, useLoad } from '../components/ui'
 import { Icons } from '../icons'
+import { PasswordInput } from './Auth'
 
 export function SettingsPage() {
   const { data, error } = useLoad(() => api<Settings>('/settings'))
@@ -75,6 +76,7 @@ export function SettingsPage() {
             <input id="rl" className="input num" type="number" min={1} value={s.rate_limit} onChange={(e) => setS({ ...s, rate_limit: num(e.target.value) })} />
           </div>
         </div>
+        <AiCard />
         <PasswordCard />
       </div>
     </>
@@ -124,6 +126,105 @@ function PasswordCard() {
         <span className="hint">Pelo menos 8 caracteres. Os outros aparelhos saem do painel e entram com a senha nova.</span>
       </div>
       <div><button className="btn btn-solid" disabled={busy}>{Icons.check}Trocar senha</button></div>
+    </form>
+  )
+}
+
+/** OpenAI: own form and button. The saved key never comes back, only its ends. */
+function AiCard() {
+  const info = useLoad(() => api<AiInfo>('/ai'))
+  const [enabled, setEnabled] = useState(false)
+  const [model, setModel] = useState('')
+  const [key, setKey] = useState('')
+  const [models, setModels] = useState<string[]>([])
+  const [modelsNote, setModelsNote] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  const loadModels = async () => {
+    try {
+      const r = await api<{ models: string[] }>('/ai/models')
+      setModels(r.models)
+      setModelsNote(r.models.length ? null : 'A conta não devolveu nenhum modelo de texto.')
+    } catch (e) {
+      setModelsNote((e as Error).message)
+    }
+  }
+
+  useEffect(() => {
+    if (!info.data) return
+    setEnabled(info.data.enabled)
+    setModel(info.data.model)
+    if (info.data.key_set) loadModels()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info.data])
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const body: Record<string, unknown> = { enabled, model }
+      if (key.trim()) body.api_key = key.trim()
+      await api('/ai', { method: 'PUT', body })
+      setErr(null)
+      setKey('')
+      toast(enabled ? 'IA ligada' : 'Configurações da IA salvas')
+      info.reload()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const removeKey = async () => {
+    if (!confirm('Apagar a chave da OpenAI? A IA para de analisar.')) return
+    await api('/ai', { method: 'PUT', body: { enabled: false, model, api_key: '' } }).catch((e) => setErr(e.message))
+    setModels([])
+    info.reload()
+  }
+  const clearVerdicts = async () => {
+    if (!confirm('Apagar todas as análises da IA? Os domínios voltam a ser analisados quando aparecerem de novo.')) return
+    await api('/ai/verdicts', { method: 'DELETE' }).catch((e) => setErr(e.message))
+    toast('Análises da IA apagadas')
+    info.reload()
+  }
+
+  const d = info.data
+  return (
+    <form className="card stack" onSubmit={submit}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 className="section" style={{ margin: 0 }}>Inteligência artificial (OpenAI)</h2>
+        <label className="row" style={{ gap: 8, fontSize: 13, color: 'var(--muted)' }}>
+          <Switch checked={enabled} onChange={setEnabled} label="Usar a IA" />Usar a IA
+        </label>
+      </div>
+      <p className="dim" style={{ fontSize: 13 }}>
+        A IA confere o que o Automático bloqueia e analisa as gravações da página Sites. Vão para a OpenAI só os nomes dos domínios, nunca os aparelhos nem os IPs.
+      </p>
+      <ErrorNote error={err ?? info.error} />
+      <div className="field">
+        <label htmlFor="ai-key">Chave da API</label>
+        <PasswordInput id="ai-key" autoComplete="off" required={false} value={key} onChange={setKey}
+          placeholder={d?.key_set ? `Salva (${d.key_hint}). Cole outra para trocar` : 'sk-...'} />
+        <span className="hint">
+          Crie em platform.openai.com, em API keys.{' '}
+          {d?.key_set && <button type="button" className="link-btn" onClick={removeKey}>Apagar a chave salva</button>}
+        </span>
+      </div>
+      <div className="field">
+        <label htmlFor="ai-model">Modelo</label>
+        <input id="ai-model" className="input" list="ai-models" value={model} onChange={(e) => setModel(e.target.value)} required />
+        <datalist id="ai-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
+        <span className="hint">{modelsNote ?? (models.length ? `${models.length} modelos disponíveis na sua conta. O gpt-6-luna é o mais barato para isso.` : 'O gpt-6-luna é o mais barato para isso. Salve a chave para ver os modelos da sua conta.')}</span>
+      </div>
+      {d && d.key_set && (
+        <p className="dim" style={{ fontSize: 13 }}>
+          {d.verdicts} domínios analisados{d.pending ? `, ${d.pending} na fila` : ''}.{' '}
+          {d.verdicts > 0 && <button type="button" className="link-btn" onClick={clearVerdicts}>Apagar análises</button>}
+          {d.last_error && <span className="error-text" style={{ display: 'block', marginTop: 4 }}>Último erro: {d.last_error}</span>}
+        </p>
+      )}
+      <div><button className="btn btn-solid" disabled={busy}>{Icons.check}Salvar IA</button></div>
     </form>
   )
 }
