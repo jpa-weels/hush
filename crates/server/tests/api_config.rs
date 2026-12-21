@@ -64,7 +64,7 @@ async fn lists_crud_and_unreachable_url() {
     let mut a = api().await;
     a.login().await;
     let (_, v, _) = a.call(Method::GET, "/api/lists", None).await;
-    assert_eq!(v.as_array().unwrap().len(), 3);
+    assert_eq!(v.as_array().unwrap().len(), 6);
     let (s, v, _) = a.call(Method::POST, "/api/lists", Some(json!({"name": "Minha", "url": "http://127.0.0.1:1/x.txt"}))).await;
     assert_eq!(s, StatusCode::CREATED);
     assert!(v["last_error"].is_string());

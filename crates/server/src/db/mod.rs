@@ -68,6 +68,15 @@ INSERT INTO lists (name, url, enabled) VALUES
     ('AdGuard DNS filter', 'https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt', 1),
     ('OISD small', 'https://small.oisd.nl/', 1),
     ('StevenBlack hosts', 'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts', 0);
+"#, r#"
+-- 2: HaGeZi Pro, HaGeZi Pop-up Ads and ph00lt0 join the defaults (skipped if already added).
+INSERT INTO lists (name, url, enabled)
+SELECT v.name, v.url, 1 FROM (
+    SELECT 'HaGeZi Pro' AS name, 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt' AS url
+    UNION ALL SELECT 'HaGeZi Pop-up Ads', 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/popupads.txt'
+    UNION ALL SELECT 'ph00lt0 blocklist', 'https://raw.githubusercontent.com/ph00lt0/blocklist/master/blocklist.txt'
+) AS v
+WHERE NOT EXISTS (SELECT 1 FROM lists l WHERE l.url = v.url);
 "#];
 
 impl Db {

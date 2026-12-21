@@ -44,8 +44,36 @@ async fn migrations_and_seed() {
     let (_d, db) = open().await;
     assert_eq!(db.upstreams_all().await.unwrap().len(), 2);
     let lists = db.lists_all().await.unwrap();
-    assert_eq!(lists.len(), 3);
-    assert_eq!(lists.iter().filter(|l| l.enabled).count(), 2);
+    assert_eq!(lists.len(), 6);
+    assert_eq!(lists.iter().filter(|l| l.enabled).count(), 5);
+    for url in [PRO, POPUP, PH00LT0] {
+        assert!(lists.iter().any(|l| l.url == url && l.enabled), "{url}");
+    }
+}
+
+const PRO: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt";
+const POPUP: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/popupads.txt";
+const PH00LT0: &str = "https://raw.githubusercontent.com/ph00lt0/blocklist/master/blocklist.txt";
+
+#[tokio::test]
+async fn existing_install_gets_new_lists_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("addns.db");
+    {
+        // Simulate a database from the first version that already added HaGeZi Pro by hand.
+        let db = Db::open(&p).await.unwrap();
+        let raw = db.raw();
+        let c = raw.lock().unwrap();
+        c.execute_batch("DELETE FROM lists WHERE id > 3; PRAGMA user_version = 1;").unwrap();
+        c.execute("INSERT INTO lists (name, url, enabled) VALUES ('minha', ?1, 0)", [PRO]).unwrap();
+    }
+    let db = Db::open(&p).await.unwrap();
+    let lists = db.lists_all().await.unwrap();
+    assert_eq!(lists.len(), 6);
+    let pro: Vec<_> = lists.iter().filter(|l| l.url == PRO).collect();
+    assert_eq!(pro.len(), 1);
+    assert!(!pro[0].enabled, "não mexe numa lista que o usuário já tinha");
+    assert!(lists.iter().any(|l| l.url == POPUP && l.enabled));
 }
 
 #[tokio::test]
@@ -54,7 +82,7 @@ async fn reopen_does_not_reseed() {
     let p = dir.path().join("addns.db");
     drop(Db::open(&p).await.unwrap());
     let db = Db::open(&p).await.unwrap();
-    assert_eq!(db.lists_all().await.unwrap().len(), 3);
+    assert_eq!(db.lists_all().await.unwrap().len(), 6);
 }
 
 #[tokio::test]

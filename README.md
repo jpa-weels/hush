@@ -2,7 +2,7 @@
 
 Bloqueador de anúncios por DNS, com painel web. Um executável só: servidor DNS, painel e métricas juntos.
 
-- Listas de bloqueio por endereço (AdGuard DNS filter e OISD já vêm ligadas), atualizadas sozinhas todo dia.
+- Listas de bloqueio por endereço (já vêm ligadas: AdGuard DNS filter, OISD small, HaGeZi Pro, HaGeZi Pop-up Ads e ph00lt0), atualizadas sozinhas todo dia.
 - Bloquear ou liberar domínios na mão, pelo Log ou pela página **Sites**.
 - **Sites**: digite "youtube" e veja todos os domínios que o aparelho usou ao abrir o site, com bloqueio em um clique. Também dá para **gravar** enquanto você navega.
 - Detecção automática de domínios com cara de anúncio e de rastreadores disfarçados (CNAME).
