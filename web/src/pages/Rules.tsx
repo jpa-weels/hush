@@ -50,7 +50,7 @@ export function RulesPage() {
         <Seg label="Mostrar" value={filter} onChange={setFilter} options={[['all', 'Todas'], ['block', 'Bloqueadas'], ['allow', 'Liberadas']]} />
       </div>
       <div className="table-wrap appear" style={{ '--d': '0.1s' } as React.CSSProperties}>
-        {rows.length === 0 ? <Empty title="Nenhuma regra ainda">Adicione um domínio acima, ou bloqueie direto pelo Log e pela página Sites.</Empty> : (
+        {rows.length === 0 ? <Empty title="Nenhuma regra ainda">Adicione um domínio acima, ou bloqueie direto pelo Realtime e pela página Sites.</Empty> : (
           <table>
             <thead><tr><th>Domínio</th><th>Regra</th><th>Criada</th><th /></tr></thead>
             <tbody>

@@ -31,7 +31,7 @@ const STEPS: { title: string; body: string[] }[] = [
     body: [
       'Dá para bloquear domínios inteiros de anúncio e rastreamento, como doubleclick.net.',
       'Não dá para bloquear anúncio que vem do mesmo domínio do conteúdo, como no YouTube e no Instagram. Para isso, só extensão no navegador.',
-      'Se um site quebrar, abra o Log, ache o domínio bloqueado e clique em Liberar.',
+      'Se um site quebrar, abra o Realtime, ache o domínio bloqueado e clique em Liberar.',
     ],
   },
 ]
