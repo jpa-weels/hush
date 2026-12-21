@@ -107,6 +107,12 @@ CREATE TABLE IF NOT EXISTS ai_verdicts (
     model TEXT NOT NULL,
     ts_ms INTEGER NOT NULL
 );
+"#, r#"
+-- 7: the default list keeps only the two Cloudflare Malware servers; plain Cloudflare (1.1.1.1)
+-- does not filter malware. Only when the list is still exactly the default: a list the user made is kept.
+DELETE FROM upstreams WHERE addr = 'https://cloudflare-dns.com/dns-query@1.1.1.1'
+AND (SELECT group_concat(kind || ' ' || addr, ',') FROM (SELECT kind, addr FROM upstreams ORDER BY position))
+    = 'doh https://security.cloudflare-dns.com/dns-query@1.1.1.2,doh https://security.cloudflare-dns.com/dns-query@1.0.0.2,doh https://cloudflare-dns.com/dns-query@1.1.1.1';
 "#];
 
 impl Db {

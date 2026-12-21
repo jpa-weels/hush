@@ -172,7 +172,7 @@ async fn database_from_tor_branch_still_gets_client_hidden() {
     let db = Db::open(&path).await.unwrap();
     db.client_hide("192.168.0.6").await.unwrap();
     let v: i64 = db.call(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).await.unwrap();
-    assert_eq!(v, 6, "chega à última versão");
+    assert_eq!(v, 7, "chega à última versão");
 }
 
 fn doh_defaults() -> Vec<(String, addns::upstream::UpstreamKind, String)> {
@@ -180,7 +180,6 @@ fn doh_defaults() -> Vec<(String, addns::upstream::UpstreamKind, String)> {
     vec![
         ("Cloudflare Malware (DoH)".to_string(), Doh, "https://security.cloudflare-dns.com/dns-query@1.1.1.2".to_string()),
         ("Cloudflare Malware (DoH)".to_string(), Doh, "https://security.cloudflare-dns.com/dns-query@1.0.0.2".to_string()),
-        ("Cloudflare (DoH)".to_string(), Doh, "https://cloudflare-dns.com/dns-query@1.1.1.1".to_string()),
     ]
 }
 
@@ -219,4 +218,24 @@ async fn upstreams_chosen_by_the_user_are_kept() {
     let db = reopen_at(&dir, db, 4).await;
     let ups: Vec<_> = db.upstreams_all().await.unwrap().into_iter().map(|u| u.addr).collect();
     assert_eq!(ups, vec!["1.1.1.2:53", "9.9.9.9:53"]);
+}
+
+#[tokio::test]
+async fn plain_cloudflare_leaves_the_default_list_but_stays_in_a_list_the_user_made() {
+    use addns::upstream::UpstreamKind::Doh;
+    let (dir, db) = open().await;
+    db.upstreams_replace(vec![
+        cfg("Cloudflare Malware (DoH)", Doh, "https://security.cloudflare-dns.com/dns-query@1.1.1.2"),
+        cfg("Cloudflare Malware (DoH)", Doh, "https://security.cloudflare-dns.com/dns-query@1.0.0.2"),
+        cfg("Cloudflare (DoH)", Doh, "https://cloudflare-dns.com/dns-query@1.1.1.1"),
+    ])
+    .await
+    .unwrap();
+    let db = reopen_at(&dir, db, 6).await;
+    let ups: Vec<_> = db.upstreams_all().await.unwrap().into_iter().map(|u| (u.name, u.kind, u.addr)).collect();
+    assert_eq!(ups, doh_defaults());
+
+    db.upstreams_replace(vec![cfg("Quad9 (DoH)", Doh, "https://dns.quad9.net/dns-query@9.9.9.9"), cfg("Cloudflare (DoH)", Doh, "https://cloudflare-dns.com/dns-query@1.1.1.1")]).await.unwrap();
+    let db = reopen_at(&dir, db, 6).await;
+    assert_eq!(db.upstreams_all().await.unwrap().len(), 2, "uma lista montada pelo usuário fica como está");
 }
