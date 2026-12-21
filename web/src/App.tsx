@@ -59,13 +59,13 @@ export default function App() {
     <>
       <div className="grain" />
       <div className="topbar">
-        <a className="logo" href="/" onClick={(e) => { e.preventDefault(); navigate('/') }} style={{ padding: 0 }}><Logo />addns</a>
+        <a className="logo" href="/" onClick={(e) => { e.preventDefault(); navigate('/') }} style={{ padding: 0 }}><Logo />Hush</a>
         <button className="btn btn-ghost" aria-label="Abrir menu" onClick={() => document.body.classList.toggle('menu-open')}>{Icons.menu}</button>
       </div>
       <div className="backdrop" onClick={() => document.body.classList.remove('menu-open')} />
       <div className="shell">
         <aside className="side">
-          <a className="logo" href="/" onClick={(e) => { e.preventDefault(); navigate('/') }}><Logo />addns <small>painel</small></a>
+          <a className="logo" href="/" onClick={(e) => { e.preventDefault(); navigate('/') }}><Logo />Hush <small>painel</small></a>
           <nav aria-label="Principal" style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             {PAGES.map((p) => (
               <a key={p.path} href={p.path} className="nav-link" aria-current={p.path === page.path ? 'page' : undefined}

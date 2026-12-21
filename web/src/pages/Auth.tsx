@@ -28,7 +28,7 @@ export function AuthScreen({ setup, onDone }: { setup: boolean; onDone: () => vo
     <main className="auth">
       <div className="auth-box">
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 22 }} className="appear">
-          <span className="logo" style={{ padding: 0, fontSize: 18 }}><Logo />addns</span>
+          <span className="logo" style={{ padding: 0, fontSize: 18 }}><Logo />Hush</span>
         </div>
         <h1 className="title appear" style={{ '--d': '0.08s' } as React.CSSProperties}>
           {setup ? <>Seu DNS, <em>sem anúncios</em></> : <>Bem-vindo <em>de volta</em></>}
