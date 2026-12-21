@@ -1,0 +1,7 @@
+[package]
+name = "addns"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+addns-core = { path = "../core" }

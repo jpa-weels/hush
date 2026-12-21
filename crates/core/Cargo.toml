@@ -1,0 +1,9 @@
+[package]
+name = "addns-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+idna = "1.1.0"
+psl = "2.1.282"
+serde = { version = "1.0.230", features = ["derive"] }

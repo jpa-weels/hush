@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls -la \"e:/USERS/Desktop/ad\"; cat \"C:/Users/Jean Andrade/.claude/plugins/synced/b383b489-bbf5-41dc-825c-acff08731eb7_22a4a52a-e389-4309-a307-b62f1c526d54/6ba53849-2ee0-4cf0-957e-31c122ea1dd1/skills/brainstorming/builder-check-prompt.md\")",
+      "Read(//c/Users/Jean Andrade/.claude/plugins/synced/b383b489-bbf5-41dc-825c-acff08731eb7_22a4a52a-e389-4309-a307-b62f1c526d54/6ba53849-2ee0-4cf0-957e-31c122ea1dd1/skills/brainstorming/**)"
+    ],
+    "additionalDirectories": [
+      "D:\\Segundo Cerebro\\04-Projetos\\addns",
+      "D:\\Segundo Cerebro"
+    ]
+  }
+}
