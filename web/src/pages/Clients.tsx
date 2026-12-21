@@ -7,6 +7,34 @@ export function ClientsPage() {
   const { data, error, reload } = useLoad(() => api<Client[]>('/clients'))
   const [names, setNames] = useState<Record<string, string>>({})
 
+  const [busy, setBusy] = useState(false)
+
+  const remove = async (c: Client) => {
+    const who = c.name ? `${c.name} (${c.ip})` : c.ip
+    if (!confirm(`Apagar ${who} da lista? Se ele voltar a usar este DNS, aparece de novo.`)) return
+    try {
+      await api(`/clients/${encodeURIComponent(c.ip)}`, { method: 'DELETE' })
+      toast('Aparelho apagado')
+      reload()
+    } catch (e) {
+      toast((e as Error).message)
+    }
+  }
+
+  const prune = async () => {
+    if (!confirm('Deixar só os aparelhos que usaram este DNS nas últimas 24 horas? Os outros saem da lista, com os nomes. Se voltarem a usar, aparecem de novo.')) return
+    setBusy(true)
+    try {
+      const r = await api<{ removed: number }>('/clients/prune', { method: 'POST' })
+      toast(r.removed === 0 ? 'Todos estão ativos' : r.removed === 1 ? '1 aparelho saiu da lista' : `${r.removed} aparelhos saíram da lista`)
+      reload()
+    } catch (e) {
+      toast((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const save = async (ip: string) => {
     try {
       await api(`/clients/${encodeURIComponent(ip)}`, { method: 'PUT', body: { name: names[ip] ?? '' } })
@@ -19,7 +47,10 @@ export function ClientsPage() {
 
   return (
     <>
-      <PageHead title="Aparelhos" accent="da casa" lede="Cada aparelho aparece pelo IP. Dê um nome para reconhecer fácil no log e na página Sites." />
+      <PageHead title="Aparelhos" accent="da casa" lede="Cada aparelho aparece pelo IP. Dê um nome para reconhecer fácil no log e na página Sites.">
+        <button className="btn btn-ghost" onClick={reload}>Atualizar</button>
+        <button className="btn" onClick={prune} disabled={busy || !data?.length}>Limpar inativos</button>
+      </PageHead>
       <ErrorNote error={error} />
       <div className="table-wrap appear">
         {data && data.length === 0 ? <Empty title="Nenhum aparelho ainda">Eles aparecem assim que usarem este DNS.</Empty> : (
@@ -28,7 +59,10 @@ export function ClientsPage() {
             <tbody>
               {data?.map((c) => (
                 <tr key={c.ip}>
-                  <td className="num">{c.ip}</td>
+                  <td className="num">
+                    {c.ip}
+                    <div className="dim" style={{ fontSize: 11.5, fontWeight: 400 }}>{lastSeen(c.last_seen_ms)}</div>
+                  </td>
                   <td>
                     <input className="input" style={{ width: '100%', maxWidth: 280 }} placeholder="Ex: Celular da Ana" value={names[c.ip] ?? c.name ?? ''}
                       onChange={(e) => setNames({ ...names, [c.ip]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && save(c.ip)} aria-label={`Nome de ${c.ip}`} />
@@ -37,6 +71,7 @@ export function ClientsPage() {
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
                       <button className="btn btn-sm" onClick={() => save(c.ip)} disabled={names[c.ip] === undefined}>Salvar</button>
                       <button className="btn btn-sm btn-ghost" onClick={() => navigate('/log')}>Ver log</button>
+                      <button className="btn btn-sm btn-ghost" onClick={() => remove(c)} aria-label={`Apagar ${c.ip}`}>Apagar</button>
                     </div>
                   </td>
                 </tr>
@@ -47,4 +82,13 @@ export function ClientsPage() {
       </div>
     </>
   )
+}
+
+function lastSeen(ms: number | null): string {
+  if (ms === null) return 'nunca usou o DNS'
+  const h = Math.floor((Date.now() - ms) / 3_600_000)
+  if (h < 1) return 'usado nesta hora'
+  if (h < 24) return `usado há ${h} h`
+  const d = Math.floor(h / 24)
+  return d === 1 ? 'usado ontem' : `usado há ${d} dias`
 }

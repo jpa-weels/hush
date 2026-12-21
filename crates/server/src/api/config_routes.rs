@@ -184,24 +184,27 @@ pub async fn upstream_presets(_: AuthUser) -> Json<Vec<UpstreamConfig>> {
 pub struct ClientOut {
     ip: String,
     name: Option<String>,
+    last_seen_ms: Option<i64>,
 }
 
+const CLIENTS_WINDOW_MS: i64 = 30 * 86_400_000;
+
 pub async fn clients(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<ClientOut>>> {
-    let since = now_ms() - 30 * 86_400_000;
-    let rows = api
-        .app
-        .db
-        .call(move |c| {
-            let mut st = c.prepare(
-                "SELECT ip, (SELECT name FROM clients WHERE clients.ip = x.ip) FROM (
-                    SELECT DISTINCT client AS ip FROM hourly WHERE hour_ts >= ?1
-                    UNION SELECT ip FROM clients) x ORDER BY ip",
-            )?;
-            let rows = st.query_map([since], |r| Ok(ClientOut { ip: r.get(0)?, name: r.get(1)? }))?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()
-        })
-        .await?;
-    Ok(Json(rows))
+    let rows = api.app.db.clients_seen(now_ms() - CLIENTS_WINDOW_MS).await?;
+    Ok(Json(rows.into_iter().map(|c| ClientOut { ip: c.ip, name: c.name, last_seen_ms: c.last_seen_ms }).collect()))
+}
+
+pub async fn client_delete(_: AuthUser, State(api): State<Arc<ApiState>>, Path(ip): Path<String>) -> ApiResult<StatusCode> {
+    let ip: std::net::IpAddr = ip.parse().map_err(|_| bad("IP inválido"))?;
+    api.app.db.client_hide(&ip.to_string()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Keeps only the devices that used DNS in the last 24 hours.
+pub async fn clients_prune(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<serde_json::Value>> {
+    let now = now_ms();
+    let removed = api.app.db.clients_prune(now - CLIENTS_WINDOW_MS, now - 86_400_000).await?;
+    Ok(Json(serde_json::json!({ "removed": removed })))
 }
 
 #[derive(Deserialize)]

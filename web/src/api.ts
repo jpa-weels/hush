@@ -65,7 +65,7 @@ export interface ListRow { id: number; name: string; url: string; enabled: boole
 export interface Rule { id: number; kind: 'block' | 'allow'; domain: string; created: number }
 export type UpstreamKind = 'udp' | 'doh' | 'dot'
 export interface Upstream { name: string; kind: UpstreamKind; addr: string }
-export interface Client { ip: string; name: string | null }
+export interface Client { ip: string; name: string | null; last_seen_ms: number | null }
 export interface Settings {
   blocking_mode: 'null_ip' | 'nxdomain'
   allowed_nets: string[]

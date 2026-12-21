@@ -78,6 +78,12 @@ SELECT v.name, v.url, 1 FROM (
     UNION ALL SELECT 'ph00lt0 blocklist', 'https://raw.githubusercontent.com/ph00lt0/blocklist/master/blocklist.txt'
 ) AS v
 WHERE NOT EXISTS (SELECT 1 FROM lists l WHERE l.url = v.url);
+"#, r#"
+-- 3: reserved. The Tor branch (2026-12-21-tor-dhcp) created its tables here; kept so a
+-- database that went through it and one that did not end up at the same version.
+"#, r#"
+-- 4: devices removed from the Aparelhos list; they come back once they use DNS in a later hour.
+CREATE TABLE IF NOT EXISTS client_hidden (ip TEXT PRIMARY KEY, since_ms INTEGER NOT NULL);
 "#];
 
 impl Db {

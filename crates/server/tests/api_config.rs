@@ -1,8 +1,8 @@
 mod support;
 
 use axum::http::{Method, StatusCode};
-use serde_json::json;
-use support::api::api;
+use serde_json::{json, Value};
+use support::api::{api, Api};
 
 #[tokio::test]
 async fn add_rule_normalizes_and_applies() {
@@ -119,4 +119,93 @@ async fn pause_and_resume() {
     assert_eq!(v["paused"], false);
     a.cookie = None;
     assert_eq!(a.call(Method::POST, "/api/pause", Some(json!({}))).await.0, StatusCode::UNAUTHORIZED);
+}
+
+// --- Aparelhos: delete a device and clear the inactive ones ---
+
+const HOUR: i64 = 3_600_000;
+
+async fn seen(a: &Api, ip: &str, ms_ago: i64) {
+    let ip = ip.to_string();
+    let ts = addns::db::now_ms() - ms_ago;
+    let hour = ts - ts.rem_euclid(HOUR);
+    a.api.app.db.call(move |c| c.execute("INSERT OR REPLACE INTO hourly (hour_ts, client, total, blocked, auto_blocked) VALUES (?1, ?2, 1, 0, 0)", rusqlite::params![hour, ip]).map(|_| ())).await.unwrap();
+}
+
+async fn client_ips(a: &Api) -> Vec<String> {
+    let (s, v, _) = a.call(Method::GET, "/api/clients", None).await;
+    assert_eq!(s, StatusCode::OK);
+    v.as_array().unwrap().iter().map(|c| c["ip"].as_str().unwrap().to_string()).collect()
+}
+
+#[tokio::test]
+async fn clients_show_when_last_seen() {
+    let mut a = api().await;
+    a.login().await;
+    seen(&a, "192.168.0.5", 0).await;
+    let (_, v, _) = a.call(Method::GET, "/api/clients", None).await;
+    let last = v[0]["last_seen_ms"].as_i64().expect("last_seen_ms");
+    assert!(addns::db::now_ms() - last < 2 * HOUR, "{v}");
+    a.call(Method::PUT, "/api/clients/192.168.0.9", Some(json!({"name": "TV"}))).await;
+    let (_, v, _) = a.call(Method::GET, "/api/clients", None).await;
+    let tv = v.as_array().unwrap().iter().find(|c| c["ip"] == "192.168.0.9").unwrap();
+    assert_eq!(tv["last_seen_ms"], Value::Null, "nunca usou o DNS");
+}
+
+#[tokio::test]
+async fn delete_client_hides_it_and_its_name() {
+    let mut a = api().await;
+    a.login().await;
+    seen(&a, "192.168.0.5", 0).await;
+    seen(&a, "192.168.0.6", 3 * 24 * HOUR).await;
+    a.call(Method::PUT, "/api/clients/192.168.0.6", Some(json!({"name": "Celular velho"}))).await;
+    assert_eq!(client_ips(&a).await, vec!["192.168.0.5", "192.168.0.6"]);
+    assert_eq!(a.call(Method::DELETE, "/api/clients/192.168.0.6", None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(client_ips(&a).await, vec!["192.168.0.5"]);
+    assert!(a.api.app.db.clients_all().await.unwrap().iter().all(|c| c.ip != "192.168.0.6"), "nome apagado");
+    assert_eq!(a.call(Method::DELETE, "/api/clients/xyz", None).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn deleted_client_comes_back_when_it_uses_dns_again() {
+    let mut a = api().await;
+    a.login().await;
+    seen(&a, "192.168.0.6", 3 * 24 * HOUR).await;
+    a.call(Method::DELETE, "/api/clients/192.168.0.6", None).await;
+    assert!(client_ips(&a).await.is_empty());
+    seen(&a, "192.168.0.6", -2 * HOUR).await; // a later hour than the delete
+    assert_eq!(client_ips(&a).await, vec!["192.168.0.6"]);
+}
+
+#[tokio::test]
+async fn naming_a_deleted_client_shows_it_again() {
+    let mut a = api().await;
+    a.login().await;
+    seen(&a, "192.168.0.6", 3 * 24 * HOUR).await;
+    a.call(Method::DELETE, "/api/clients/192.168.0.6", None).await;
+    a.call(Method::PUT, "/api/clients/192.168.0.6", Some(json!({"name": "Notebook"}))).await;
+    assert_eq!(client_ips(&a).await, vec!["192.168.0.6"]);
+}
+
+#[tokio::test]
+async fn prune_keeps_only_devices_active_in_the_last_day() {
+    let mut a = api().await;
+    a.login().await;
+    seen(&a, "192.168.0.5", HOUR).await;
+    seen(&a, "192.168.0.6", 3 * 24 * HOUR).await;
+    a.call(Method::PUT, "/api/clients/192.168.0.7", Some(json!({"name": "IP antigo do celular"}))).await;
+    a.call(Method::PUT, "/api/clients/192.168.0.5", Some(json!({"name": "PC"}))).await;
+    let (s, v, _) = a.call(Method::POST, "/api/clients/prune", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["removed"], 2);
+    assert_eq!(client_ips(&a).await, vec!["192.168.0.5"]);
+    let (_, v, _) = a.call(Method::GET, "/api/clients", None).await;
+    assert_eq!(v[0]["name"], "PC", "o ativo mantém o nome");
+}
+
+#[tokio::test]
+async fn client_delete_and_prune_require_login() {
+    let a = api().await;
+    assert_eq!(a.call(Method::DELETE, "/api/clients/192.168.0.6", None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(a.call(Method::POST, "/api/clients/prune", None).await.0, StatusCode::UNAUTHORIZED);
 }

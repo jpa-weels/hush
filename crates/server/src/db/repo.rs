@@ -59,6 +59,13 @@ pub struct Client {
     pub name: Option<String>,
 }
 
+pub struct SeenClient {
+    pub ip: String,
+    pub name: Option<String>,
+    /// Start of the last hour it used DNS.
+    pub last_seen_ms: Option<i64>,
+}
+
 fn is_unique_violation(e: &rusqlite::Error) -> bool {
     matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation)
 }
@@ -197,6 +204,53 @@ impl Db {
         .await
     }
 
+    /// Devices that asked DNS since `since_ms`, plus the named ones (the Aparelhos list),
+    /// minus the deleted ones that have not used DNS since.
+    pub async fn clients_seen(&self, since_ms: i64) -> anyhow::Result<Vec<SeenClient>> {
+        self.call(move |c| {
+            let mut st = c.prepare(
+                "SELECT ip, name, last FROM (
+                    SELECT x.ip AS ip,
+                        (SELECT name FROM clients WHERE clients.ip = x.ip) AS name,
+                        (SELECT MAX(hour_ts) FROM hourly h WHERE h.client = x.ip) AS last
+                    FROM (SELECT DISTINCT client AS ip FROM hourly WHERE hour_ts >= ?1 UNION SELECT ip FROM clients) x
+                ) y
+                WHERE NOT EXISTS (SELECT 1 FROM client_hidden d WHERE d.ip = y.ip AND COALESCE(y.last, -1) < d.since_ms)
+                ORDER BY ip",
+            )?;
+            let rows = st.query_map([since_ms], |r| Ok(SeenClient { ip: r.get(0)?, name: r.get(1)?, last_seen_ms: r.get(2)? }))?;
+            rows.collect()
+        })
+        .await
+    }
+
+    /// Removes a device from the list (and its name). It comes back if it uses DNS in a later hour.
+    pub async fn client_hide(&self, ip: &str) -> anyhow::Result<()> {
+        let ip = ip.to_string();
+        self.call(move |c| {
+            let tx = c.transaction()?;
+            tx.execute("DELETE FROM clients WHERE ip = ?1", [&ip])?;
+            tx.execute("INSERT OR REPLACE INTO client_hidden (ip, since_ms) VALUES (?1, ?2)", params![ip, crate::db::now_ms()])?;
+            tx.commit()
+        })
+        .await
+    }
+
+    /// Hides every listed device with no DNS use since `active_since_ms`. Returns how many.
+    pub async fn clients_prune(&self, list_since_ms: i64, active_since_ms: i64) -> anyhow::Result<usize> {
+        let stale: Vec<String> = self
+            .clients_seen(list_since_ms)
+            .await?
+            .into_iter()
+            .filter(|c| c.last_seen_ms.is_none_or(|t| t < active_since_ms))
+            .map(|c| c.ip)
+            .collect();
+        for ip in &stale {
+            self.client_hide(ip).await?;
+        }
+        Ok(stale.len())
+    }
+
     pub async fn client_set_name(&self, ip: &str, name: Option<String>) -> anyhow::Result<()> {
         let ip = ip.to_string();
         self.call(move |c| {
@@ -204,6 +258,10 @@ impl Db {
                 "INSERT INTO clients (ip, name) VALUES (?1, ?2) ON CONFLICT(ip) DO UPDATE SET name = excluded.name",
                 params![ip, name],
             )?;
+            // naming a deleted device brings it back to the list
+            if name.is_some() {
+                c.execute("DELETE FROM client_hidden WHERE ip = ?1", [&ip])?;
+            }
             Ok(())
         })
         .await

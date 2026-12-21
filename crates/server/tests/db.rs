@@ -159,3 +159,26 @@ async fn subscribers_get_events() {
     let got = tokio::time::timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
     assert_eq!(got.action, Action::Block);
 }
+
+/// A database that went through the Tor branch stopped at version 3 (its Tor tables) or 4.
+/// Opening it here must still end with the client_hidden table, and keep working.
+#[tokio::test]
+async fn database_from_tor_branch_still_gets_client_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("addns.db");
+    drop(Db::open(&path).await.unwrap());
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch(
+            "DROP TABLE client_hidden;
+             CREATE TABLE dhcp_leases (mac TEXT PRIMARY KEY, ip TEXT NOT NULL UNIQUE, hostname TEXT, expires INTEGER NOT NULL);
+             CREATE TABLE tor_devices (mac TEXT PRIMARY KEY);
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+    }
+    let db = Db::open(&path).await.unwrap();
+    db.client_hide("192.168.0.6").await.unwrap();
+    let v: i64 = db.call(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).await.unwrap();
+    assert_eq!(v, 4);
+}
