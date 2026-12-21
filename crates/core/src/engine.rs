@@ -1,0 +1,232 @@
+//! Blocking decision engine.
+
+use std::collections::HashMap;
+
+use serde::Serialize;
+
+use crate::auto::{score, AutoConfig, AutoMode};
+use crate::domain::{registrable, DomainMap};
+use crate::lists::ParsedList;
+
+pub type ListId = i64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Allow,
+    Block,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Reason {
+    None,
+    ManualAllow,
+    ManualBlock,
+    ListException { list: ListId },
+    List { list: ListId },
+    Auto { score: u32 },
+    AutoMarked { score: u32 },
+    Cname { target: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decision {
+    pub action: Action,
+    pub reason: Reason,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EngineInput {
+    pub lists: Vec<(ListId, ParsedList)>,
+    pub manual_block: Vec<String>,
+    pub manual_allow: Vec<String>,
+    pub auto: AutoConfig,
+}
+
+#[derive(Debug, Default)]
+pub struct Engine {
+    manual_allow: DomainMap<()>,
+    manual_block: DomainMap<()>,
+    list_allow: DomainMap<ListId>,
+    list_block: DomainMap<ListId>,
+    neighbors: HashMap<String, usize>,
+    auto: AutoConfig,
+}
+
+impl Engine {
+    pub fn empty() -> Engine {
+        Engine::build(EngineInput::default())
+    }
+
+    pub fn build(input: EngineInput) -> Engine {
+        let mut e = Engine { auto: input.auto, ..Default::default() };
+        for d in &input.manual_allow {
+            e.manual_allow.insert(d, ());
+        }
+        for d in &input.manual_block {
+            e.manual_block.insert(d, ());
+        }
+        for (id, list) in &input.lists {
+            for d in &list.allow {
+                e.list_allow.insert(d, *id);
+            }
+            for d in &list.block {
+                if !e.list_block.contains_exact(d) {
+                    if let Some(r) = registrable(d) {
+                        *e.neighbors.entry(r).or_default() += 1;
+                    }
+                }
+                e.list_block.insert(d, *id);
+            }
+        }
+        e
+    }
+
+    pub fn decide(&self, domain: &str) -> Decision {
+        let d = |action, reason| Decision { action, reason };
+        if self.manual_allow.lookup(domain).is_some() {
+            return d(Action::Allow, Reason::ManualAllow);
+        }
+        if self.manual_block.lookup(domain).is_some() {
+            return d(Action::Block, Reason::ManualBlock);
+        }
+        if let Some(list) = self.list_allow.lookup(domain) {
+            return d(Action::Allow, Reason::ListException { list });
+        }
+        if let Some(list) = self.list_block.lookup(domain) {
+            return d(Action::Block, Reason::List { list });
+        }
+        if self.auto.mode != AutoMode::Off {
+            let neighbors = registrable(domain).and_then(|r| self.neighbors.get(&r).copied()).unwrap_or(0);
+            let s = score(domain, neighbors);
+            if s >= self.auto.threshold {
+                return match self.auto.mode {
+                    AutoMode::Block => d(Action::Block, Reason::Auto { score: s }),
+                    _ => d(Action::Allow, Reason::AutoMarked { score: s }),
+                };
+            }
+        }
+        d(Action::Allow, Reason::None)
+    }
+
+    /// Blocked by manual rules or lists (ignores auto detection); used for CNAME checks.
+    pub fn blocked_by_rules(&self, domain: &str) -> bool {
+        matches!(self.decide_rules(domain), Some(Action::Block))
+    }
+
+    fn decide_rules(&self, domain: &str) -> Option<Action> {
+        if self.manual_allow.lookup(domain).is_some() {
+            return Some(Action::Allow);
+        }
+        if self.manual_block.lookup(domain).is_some() {
+            return Some(Action::Block);
+        }
+        if self.list_allow.lookup(domain).is_some() {
+            return Some(Action::Allow);
+        }
+        self.list_block.lookup(domain).map(|_| Action::Block)
+    }
+
+    /// Blocked by a list (shown as "known ad").
+    pub fn is_known_ad(&self, domain: &str) -> bool {
+        self.list_block.lookup(domain).is_some() && self.list_allow.lookup(domain).is_none()
+    }
+
+    pub fn rule_count(&self) -> usize {
+        self.manual_allow.len() + self.manual_block.len() + self.list_allow.len() + self.list_block.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auto::{AutoConfig, AutoMode};
+    use crate::lists::ParsedList;
+
+    fn list(block: &[&str], allow: &[&str]) -> ParsedList {
+        ParsedList {
+            block: block.iter().map(|s| s.to_string()).collect(),
+            allow: allow.iter().map(|s| s.to_string()).collect(),
+            ignored: 0,
+        }
+    }
+
+    fn input() -> EngineInput {
+        EngineInput { lists: vec![], manual_block: vec![], manual_allow: vec![], auto: AutoConfig::default() }
+    }
+
+    #[test]
+    fn manual_allow_beats_everything() {
+        let mut i = input();
+        i.lists.push((1, list(&["x.com"], &[])));
+        i.manual_block.push("x.com".into());
+        i.manual_allow.push("x.com".into());
+        let d = Engine::build(i).decide("x.com");
+        assert_eq!((d.action, d.reason), (Action::Allow, Reason::ManualAllow));
+    }
+
+    #[test]
+    fn manual_block_beats_list_exception() {
+        let mut i = input();
+        i.lists.push((1, list(&[], &["x.com"])));
+        i.manual_block.push("x.com".into());
+        let d = Engine::build(i).decide("a.x.com");
+        assert_eq!((d.action, d.reason), (Action::Block, Reason::ManualBlock));
+    }
+
+    #[test]
+    fn list_exception_beats_list() {
+        let mut i = input();
+        i.lists.push((1, list(&["t.net"], &[])));
+        i.lists.push((2, list(&[], &["ok.t.net"])));
+        let e = Engine::build(i);
+        let d = e.decide("ok.t.net");
+        assert_eq!((d.action, d.reason), (Action::Allow, Reason::ListException { list: 2 }));
+        let d = e.decide("a.t.net");
+        assert_eq!((d.action, d.reason), (Action::Block, Reason::List { list: 1 }));
+        assert!(e.is_known_ad("a.t.net"));
+        assert_eq!(e.rule_count(), 2);
+    }
+
+    #[test]
+    fn auto_block_and_mark() {
+        let mut i = input();
+        let d = Engine::build(i.clone()).decide("ads.foo.com");
+        assert_eq!(d.action, Action::Block);
+        assert!(matches!(d.reason, Reason::Auto { .. }));
+
+        i.auto = AutoConfig { mode: AutoMode::MarkOnly, threshold: 60 };
+        let d = Engine::build(i.clone()).decide("ads.foo.com");
+        assert_eq!(d.action, Action::Allow);
+        assert!(matches!(d.reason, Reason::AutoMarked { .. }));
+
+        i.auto = AutoConfig { mode: AutoMode::Off, threshold: 60 };
+        let d = Engine::build(i).decide("ads.foo.com");
+        assert_eq!((d.action, d.reason), (Action::Allow, Reason::None));
+    }
+
+    #[test]
+    fn neighbors_feed_auto() {
+        let mut i = input();
+        let many: Vec<String> = (0..10).map(|n| format!("s{n}.shady.com")).collect();
+        i.lists.push((1, ParsedList { block: many, allow: vec![], ignored: 0 }));
+        let d = Engine::build(i).decide("adsrv.shady.com");
+        assert!(matches!(d.reason, Reason::Auto { .. }));
+    }
+
+    #[test]
+    fn cname_check_ignores_auto() {
+        let e = Engine::build(input());
+        assert!(!e.blocked_by_rules("ads.foo.com"));
+        let mut i = input();
+        i.manual_block.push("tracker.net".into());
+        assert!(Engine::build(i).blocked_by_rules("t.tracker.net"));
+    }
+
+    #[test]
+    fn empty_engine_allows() {
+        let d = Engine::empty().decide("example.com");
+        assert_eq!(d.action, Action::Allow);
+    }
+}
