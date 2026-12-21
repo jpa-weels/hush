@@ -41,6 +41,18 @@ async fn run() -> anyhow::Result<()> {
     addns::updater::rebuild_engine(&state).await?;
     addns::dns::run_dns(state.clone(), &config.dns_listen).await?;
     addns::updater::spawn_scheduler(state.clone());
+
+    let api = addns::api::ApiState::new(state.clone()).await?;
+    let listener = tokio::net::TcpListener::bind(config.http_listen)
+        .await
+        .map_err(|e| anyhow::anyhow!("Não consegui abrir o painel em {}: {e}", config.http_listen))?;
+    tracing::info!("Painel em http://{}", config.http_listen);
+    let app = addns::api::router(api).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(listener, app).await {
+            tracing::error!("painel parou: {e}");
+        }
+    });
     spawn_retention(state.clone());
 
     tokio::signal::ctrl_c().await?;

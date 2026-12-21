@@ -1,0 +1,171 @@
+//! First-run setup, login, sessions.
+
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use argon2::password_hash::phc::PasswordHash;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier};
+use argon2::Argon2;
+use axum::extract::{ConnectInfo, FromRequestParts, State};
+use axum::http::request::Parts;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use axum::{Extension, Json};
+use rusqlite::{params, OptionalExtension};
+use serde::Deserialize;
+use serde_json::json;
+
+use super::{ApiError, ApiResult, ApiState};
+use crate::db::{now_ms, Db};
+
+const COOKIE: &str = "addns_session";
+const SESSION_DAYS: i64 = 30;
+const MAX_FAILS: u32 = 5;
+const LOCKOUT: Duration = Duration::from_secs(30);
+
+pub async fn user_exists(db: &Db) -> anyhow::Result<bool> {
+    db.call(|c| c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get::<_, i64>(0)).map(|n| n > 0)).await
+}
+
+fn session_token(headers: &HeaderMap) -> Option<String> {
+    headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|kv| {
+        let (k, v) = kv.trim().split_once('=')?;
+        (k == COOKIE).then(|| v.to_string())
+    })
+}
+
+/// Logged-in user; rejects with 401 otherwise.
+pub struct AuthUser(pub String);
+
+impl FromRequestParts<Arc<ApiState>> for AuthUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Arc<ApiState>) -> Result<Self, Self::Rejection> {
+        let unauthorized = || ApiError::new(StatusCode::UNAUTHORIZED, "Entre no painel para continuar");
+        let token = session_token(&parts.headers).ok_or_else(unauthorized)?;
+        let user: Option<String> = state
+            .app
+            .db
+            .call(move |c| {
+                c.query_row("SELECT username FROM sessions WHERE token = ?1 AND expires > ?2", params![token, now_ms()], |r| r.get(0))
+                    .optional()
+            })
+            .await?;
+        user.map(AuthUser).ok_or_else(unauthorized)
+    }
+}
+
+pub async fn status(State(api): State<Arc<ApiState>>, headers: HeaderMap) -> ApiResult<Json<serde_json::Value>> {
+    let setup_needed = !user_exists(&api.app.db).await?;
+    let logged_in = match session_token(&headers) {
+        Some(t) => api
+            .app
+            .db
+            .call(move |c| c.query_row("SELECT COUNT(*) FROM sessions WHERE token = ?1 AND expires > ?2", params![t, now_ms()], |r| r.get::<_, i64>(0)))
+            .await?
+            > 0,
+        None => false,
+    };
+    Ok(Json(json!({ "setup_needed": setup_needed, "logged_in": logged_in })))
+}
+
+#[derive(Deserialize)]
+pub struct SetupBody {
+    code: String,
+    username: String,
+    password: String,
+}
+
+pub async fn setup(State(api): State<Arc<ApiState>>, Json(b): Json<SetupBody>) -> ApiResult<StatusCode> {
+    if user_exists(&api.app.db).await? {
+        return Err(ApiError::new(StatusCode::CONFLICT, "O acesso já foi criado"));
+    }
+    if api.setup_code().as_deref() != Some(b.code.trim()) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "Código errado. Veja o código no log do servidor"));
+    }
+    let username = b.username.trim().to_string();
+    if username.is_empty() {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Informe um usuário"));
+    }
+    if b.password.chars().count() < 8 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "A senha precisa ter pelo menos 8 caracteres"));
+    }
+    let hash = Argon2::default()
+        .hash_password(b.password.as_bytes())
+        .map_err(|e| anyhow::anyhow!("hash: {e}"))?
+        .to_string();
+    api.app.db.call(move |c| c.execute("INSERT INTO users (username, pw_hash) VALUES (?1, ?2)", params![username, hash])).await?;
+    api.take_setup_code();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct LoginBody {
+    username: String,
+    password: String,
+}
+
+fn client_ip(ci: &Option<Extension<ConnectInfo<SocketAddr>>>) -> IpAddr {
+    ci.as_ref().map(|Extension(ConnectInfo(a))| a.ip()).unwrap_or(IpAddr::from([0, 0, 0, 0]))
+}
+
+pub async fn login(
+    State(api): State<Arc<ApiState>>,
+    ci: Option<Extension<ConnectInfo<SocketAddr>>>,
+    Json(b): Json<LoginBody>,
+) -> ApiResult<impl IntoResponse> {
+    let ip = client_ip(&ci);
+    {
+        let fails = api.login_fail.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((n, last)) = fails.get(&ip) {
+            if *n >= MAX_FAILS && last.elapsed() < LOCKOUT {
+                return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Muitas tentativas. Espere 30 segundos"));
+            }
+        }
+    }
+    let username = b.username.trim().to_string();
+    let u = username.clone();
+    let hash: Option<String> = api
+        .app
+        .db
+        .call(move |c| c.query_row("SELECT pw_hash FROM users WHERE username = ?1", [u], |r| r.get(0)).optional())
+        .await?;
+    let ok = hash
+        .and_then(|h| PasswordHash::new(&h).ok().map(|p| Argon2::default().verify_password(b.password.as_bytes(), &p).is_ok()))
+        .unwrap_or(false);
+    if !ok {
+        let mut fails = api.login_fail.lock().unwrap_or_else(|e| e.into_inner());
+        let e = fails.entry(ip).or_insert((0, Instant::now()));
+        if e.1.elapsed() >= LOCKOUT {
+            e.0 = 0;
+        }
+        *e = (e.0 + 1, Instant::now());
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Usuário ou senha errados"));
+    }
+    api.login_fail.lock().unwrap_or_else(|e| e.into_inner()).remove(&ip);
+    let token: String = rand::random::<[u8; 32]>().iter().map(|b| format!("{b:02x}")).collect();
+    let t = token.clone();
+    let expires = now_ms() + SESSION_DAYS * 86_400_000;
+    api.app
+        .db
+        .call(move |c| {
+            c.execute("DELETE FROM sessions WHERE expires < ?1", [now_ms()])?;
+            c.execute("INSERT INTO sessions (token, username, expires) VALUES (?1, ?2, ?3)", params![t, username, expires])
+        })
+        .await?;
+    let cookie = format!("{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}", SESSION_DAYS * 86_400);
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]))
+}
+
+pub async fn logout(State(api): State<Arc<ApiState>>, headers: HeaderMap) -> ApiResult<impl IntoResponse> {
+    if let Some(t) = session_token(&headers) {
+        api.app.db.call(move |c| c.execute("DELETE FROM sessions WHERE token = ?1", [t])).await?;
+    }
+    let cookie = format!("{COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]))
+}
+
+pub async fn me(user: AuthUser) -> Json<serde_json::Value> {
+    Json(json!({ "username": user.0 }))
+}

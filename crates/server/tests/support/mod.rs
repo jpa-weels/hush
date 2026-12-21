@@ -11,6 +11,8 @@ use hickory_proto::rr::rdata::{A, CNAME};
 use hickory_proto::rr::{Name, RData, Record};
 use tokio::net::UdpSocket;
 
+pub mod api;
+
 pub type Responder = Arc<dyn Fn(&Query) -> Vec<Record> + Send + Sync>;
 
 pub fn a(name: &str, ip: [u8; 4], ttl: u32) -> Record {
