@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { api, type AiInfo, type AutoRow, type Settings } from '../api'
 import { AiSeal, DomainActions, Empty, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
 import { fmtAgo, fmtNum } from '../format'
@@ -5,6 +6,12 @@ import { navigate } from '../router'
 
 function Situation({ r, aiOn }: { r: AutoRow; aiOn: boolean }) {
   if (r.ai) return <AiSeal block={r.ai.block} reason={r.ai.reason} category={r.ai.category} />
+  if (!r.caught_now) return (
+    <div className="stack" style={{ gap: 4, alignItems: 'flex-start' }}>
+      <span className="tag">Não é mais pego</span>
+      <span className="ai-queue">Liberado: a detecção mudou</span>
+    </div>
+  )
   return (
     <div className="stack" style={{ gap: 4, alignItems: 'flex-start' }}>
       <span className="tag tag-auto">{r.kind === 'auto' ? 'Bloqueado' : 'Só marcado'}</span>
@@ -13,8 +20,21 @@ function Situation({ r, aiOn }: { r: AutoRow; aiOn: boolean }) {
   )
 }
 
-function AiStatus({ ai }: { ai: AiInfo }) {
+function AiStatus({ ai, waiting, onDone }: { ai: AiInfo; waiting: number; onDone: () => void }) {
   const on = ai.enabled && ai.key_set
+  const [busy, setBusy] = useState(false)
+  const analyze = async () => {
+    setBusy(true)
+    try {
+      const r = await api<{ reviewed: number }>('/ai/review-auto', { method: 'POST' })
+      toast(r.reviewed ? `A IA analisou ${r.reviewed} ${r.reviewed === 1 ? 'domínio' : 'domínios'}` : 'Nada novo para analisar')
+      onDone()
+    } catch (e) {
+      toast((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <div className="row">
       <div style={{ flex: '1 1 260px' }}>
@@ -26,7 +46,10 @@ function AiStatus({ ai }: { ai: AiInfo }) {
         </p>
         {on && ai.last_error && <p className="error-text" style={{ fontSize: 13, marginTop: 6 }}>Último erro: {ai.last_error}</p>}
       </div>
-      <button className="btn btn-ghost" onClick={() => navigate('/configuracoes')}>{on ? 'Ajustar' : 'Ligar em Configurações'}</button>
+      <div className="row" style={{ gap: 8 }}>
+        {on && waiting > 0 && <button className="btn btn-solid" disabled={busy} onClick={analyze}>{busy ? 'Analisando…' : `Analisar agora (${waiting})`}</button>}
+        <button className="btn btn-ghost" onClick={() => navigate('/configuracoes')}>{on ? 'Ajustar' : 'Ligar em Configurações'}</button>
+      </div>
     </div>
   )
 }
@@ -68,7 +91,7 @@ export function AutoPage() {
             </div>
             <Seg label="Rigor" value={String(s.auto.threshold)} onChange={(t) => save({ ...s, auto: { ...s.auto, threshold: Number(t) } })} options={[['80', 'Leve'], ['60', 'Normal'], ['40', 'Rigoroso']]} />
           </div>
-          {ai.data && <AiStatus ai={ai.data} />}
+          {ai.data && <AiStatus ai={ai.data} waiting={rows.data?.filter((r) => r.caught_now && !r.ai).length ?? 0} onDone={() => { rows.reload(); ai.reload() }} />}
         </div>
       )}
       <div className="table-wrap appear" style={{ '--d': '0.1s' } as React.CSSProperties}>
@@ -77,9 +100,9 @@ export function AutoPage() {
             <thead><tr><th>Domínio</th><th>Situação</th><th>Pontos</th><th>Consultas</th><th>Última vez</th><th /></tr></thead>
             <tbody>
               {rows.data?.map((r) => {
-                const blocked = r.ai ? r.ai.block : r.kind === 'auto'
+                const blocked = r.ai ? r.ai.block : r.caught_now && r.kind === 'auto'
                 return (
-                  <tr key={r.domain}>
+                  <tr key={r.domain} style={!r.ai && !r.caught_now ? { opacity: 0.6 } : undefined}>
                     <td className="domain">
                       {r.domain}
                       {r.ai && <div className="ai-reason">{r.ai.reason}</div>}

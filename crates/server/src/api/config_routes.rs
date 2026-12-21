@@ -288,11 +288,19 @@ pub struct AutoRow {
     last_ts: i64,
     /// The AI verdict, when there is one.
     ai: Option<Value>,
+    /// Would the Automático catch it today? Old rows can come from an older,
+    /// stricter version: those never reach the AI queue again.
+    caught_now: bool,
+}
+
+/// The Automático (name heuristic) catches it now, and no rule or list decides it first.
+pub fn caught_by_auto(engine: &addns_core::engine::Engine, domain: &str) -> bool {
+    matches!(engine.decide(domain).reason, addns_core::engine::Reason::Auto { .. } | addns_core::engine::Reason::AutoMarked { .. })
 }
 
 pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<AutoRow>>> {
     let since = now_ms() - 7 * 86_400_000;
-    let rows = api
+    let mut rows = api
         .app
         .db
         .call(move |c| {
@@ -316,10 +324,14 @@ pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResu
                     })),
                     None => None,
                 };
-                Ok(AutoRow { domain: r.get(0)?, kind: r.get(1)?, score: r.get(2)?, count: r.get(3)?, last_ts: r.get(4)?, ai })
+                Ok(AutoRow { domain: r.get(0)?, kind: r.get(1)?, score: r.get(2)?, count: r.get(3)?, last_ts: r.get(4)?, ai, caught_now: false })
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })
         .await?;
+    let engine = api.app.engine.load();
+    for r in &mut rows {
+        r.caught_now = caught_by_auto(&engine, &r.domain);
+    }
     Ok(Json(rows))
 }

@@ -143,6 +143,7 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/ai", get(ai_routes::ai_get).put(ai_routes::ai_put))
         .route("/api/ai/models", get(ai_routes::ai_models))
         .route("/api/ai/review", post(ai_routes::ai_review))
+        .route("/api/ai/review-auto", post(ai_routes::ai_review_auto))
         .route("/api/ai/verdicts", delete(ai_routes::ai_clear))
         .route("/api/pause", get(config_routes::pause_get).post(config_routes::pause_post).delete(config_routes::pause_delete))
         .route("/api/stats/summary", get(stats_routes::summary))

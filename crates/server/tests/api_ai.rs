@@ -156,3 +156,38 @@ async fn recorded_domains_show_the_ai_verdict() {
     assert_eq!(status("ads.shop.com"), "blocked_ai");
     assert_eq!(status("cdn.shop.com"), "allowed_ai");
 }
+
+#[tokio::test]
+async fn old_auto_rows_say_if_they_are_still_caught_and_can_be_analyzed_now() {
+    let a = ready().await;
+    // Automático as in a real install: Rigoroso.
+    let mut input = addns_core::engine::EngineInput::default();
+    input.auto = addns_core::auto::AutoConfig { mode: addns_core::auto::AutoMode::Block, threshold: 40 };
+    a.api.app.engine.store(std::sync::Arc::new(addns_core::engine::Engine::build(input)));
+    let now = addns::db::now_ms();
+    a.api
+        .app
+        .db
+        .call(move |c| {
+            let ins = "INSERT INTO query_log (ts_ms, client, domain, qtype, action, reason, upstream, elapsed_us, cached) VALUES (?1, '192.168.0.5', ?2, 1, 'block', ?3, NULL, 1, 0)";
+            // Caught by the old version (neighbors alone); the current one lets it through.
+            c.execute(ins, rusqlite::params![now - 9000, "push.apple.com", r#"{"kind":"auto","score":40}"#])?;
+            // Still caught today, never reviewed.
+            c.execute(ins, rusqlite::params![now - 8000, "ads.tracking.shop.com", r#"{"kind":"auto","score":65}"#])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let (_, v, _) = a.call(Method::GET, "/api/auto", None).await;
+    let row = |v: &serde_json::Value, d: &str| v.as_array().unwrap().iter().find(|r| r["domain"] == d).unwrap().clone();
+    assert_eq!(row(&v, "push.apple.com")["caught_now"], false);
+    assert_eq!(row(&v, "ads.tracking.shop.com")["caught_now"], true);
+
+    let (s, r, _) = a.call(Method::POST, "/api/ai/review-auto", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r["reviewed"], 1, "só o que ainda é pego e não tem resposta");
+    let (_, v, _) = a.call(Method::GET, "/api/auto", None).await;
+    assert_eq!(row(&v, "ads.tracking.shop.com")["ai"]["block"], true);
+    assert!(row(&v, "push.apple.com")["ai"].is_null());
+}

@@ -89,6 +89,38 @@ pub async fn ai_review(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): J
     Ok(Json(verdicts))
 }
 
+/// Sends to the AI the domains of the Automático page (last 7 days) that it
+/// still catches and that have no verdict yet.
+pub async fn ai_review_auto(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Value>> {
+    if !api.app.ai.settings().ready() {
+        return Err(bad(NEED_KEY));
+    }
+    let since = crate::db::now_ms() - 7 * 86_400_000;
+    let domains: Vec<String> = api
+        .app
+        .db
+        .call(move |c| {
+            let mut st = c.prepare(
+                "SELECT DISTINCT domain FROM query_log WHERE ts_ms >= ?1 AND json_extract(reason, '$.kind') IN ('auto', 'auto_marked') LIMIT 2000",
+            )?;
+            let rows = st.query_map([since], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<Vec<String>>>()
+        })
+        .await?;
+    let engine = api.app.engine.load();
+    let todo: Vec<String> = domains
+        .into_iter()
+        .filter(|d| api.app.ai.lookup(d).is_none() && super::config_routes::caught_by_auto(&engine, d))
+        .collect();
+    let n = todo.len();
+    if n > 0 {
+        ai::review(&api.app, todo, Source::Auto)
+            .await
+            .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
+    }
+    Ok(Json(json!({ "reviewed": n })))
+}
+
 pub async fn ai_clear(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<StatusCode> {
     ai::clear_verdicts(&api.app).await?;
     Ok(StatusCode::NO_CONTENT)

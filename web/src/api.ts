@@ -89,6 +89,8 @@ export interface AutoRow {
   count: number
   last_ts: number
   ai: Omit<AiVerdict, 'domain'> | null
+  /** The Automático still catches it today (old rows may come from an older version). */
+  caught_now: boolean
 }
 export interface AiInfo { enabled: boolean; model: string; key_set: boolean; key_hint: string | null; verdicts: number; pending: number; last_error: string | null }
 
