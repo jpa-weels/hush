@@ -208,6 +208,8 @@ td.actions { text-align: right; white-space: nowrap; }
 .auth { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
 .auth-box { width: 100%; max-width: 380px; }
 .auth-box .title { text-align: center; }
+.auth-logo { padding: 0; gap: 12px; font-size: 30px; font-weight: 650; }
+.auth-logo svg { width: 46px; height: 46px; }
 .auth-box .lede { text-align: center; margin: 12px auto 28px; }
 .auth-box form { display: flex; flex-direction: column; gap: 14px; }
 
