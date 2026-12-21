@@ -1,0 +1,82 @@
+// Thin fetch wrapper around the addns API (same host, session cookie).
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method: opts.method ?? 'GET',
+    credentials: 'same-origin',
+    headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  })
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    window.dispatchEvent(new Event('addns:logout'))
+  }
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : null
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? 'Algo deu errado. Tente de novo.')
+  return data as T
+}
+
+export type Reason =
+  | { kind: 'none' }
+  | { kind: 'manual_allow' }
+  | { kind: 'manual_block' }
+  | { kind: 'list_exception'; list: number }
+  | { kind: 'list'; list: number }
+  | { kind: 'auto'; score: number }
+  | { kind: 'auto_marked'; score: number }
+  | { kind: 'cname'; target: string }
+
+export interface Summary {
+  total_today: number
+  blocked_today: number
+  blocked_pct: number
+  auto_blocked_today: number
+  upstream_avg_ms: number
+  cache_hit_pct: number
+  rules_active: number
+  log_dropped: number
+  servfail: number
+}
+export interface Point { ts: number; total: number; blocked: number }
+export interface TopRow { key: string; name: string | null; count: number }
+export interface LogRow {
+  ts_ms: number
+  client: string
+  client_name: string | null
+  domain: string
+  qtype: number
+  action: 'allow' | 'block'
+  reason: Reason
+  upstream: string | null
+  elapsed_us: number
+  cached: boolean
+}
+export interface LiveEvent extends Omit<LogRow, 'client_name'> {}
+export interface ListRow { id: number; name: string; url: string; enabled: boolean; rule_count: number; last_updated: number | null; last_error: string | null }
+export interface Rule { id: number; kind: 'block' | 'allow'; domain: string; created: number }
+export type UpstreamKind = 'udp' | 'doh' | 'dot'
+export interface Upstream { name: string; kind: UpstreamKind; addr: string }
+export interface Client { ip: string; name: string | null }
+export interface Settings {
+  blocking_mode: 'null_ip' | 'nxdomain'
+  allowed_nets: string[]
+  rate_limit: number
+  auto: { mode: 'off' | 'mark_only' | 'block'; threshold: number }
+  sites_window: [number, number]
+  list_interval_h: number
+  retention_days: number
+}
+export interface SiteHit { site: string; client: string; client_name: string | null; first_ts: number; visits: number }
+export type DomainStatus = 'allowed' | 'blocked_list' | 'blocked_manual' | 'blocked_auto' | 'marked_auto'
+export interface SiteDomain { domain: string; registrable: string | null; count: number; status: DomainStatus; known_ad: boolean }
+export interface AutoRow { domain: string; kind: 'auto' | 'auto_marked'; score: number; count: number; last_ts: number }
+
+export const addRule = (kind: 'block' | 'allow', domain: string) => api<Rule>('/rules', { method: 'POST', body: { kind, domain } })

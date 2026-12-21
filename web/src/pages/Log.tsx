@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react'
+import { api, type LiveEvent, type LogRow } from '../api'
+import { ActionTag, DomainActions, Empty, ErrorNote, PageHead, Switch, reasonText } from '../components/ui'
+import { fmtTime, qtypeName } from '../format'
+import { clientLabel, useClients, useListNames } from '../hooks'
+import { Icons } from '../icons'
+
+const MAX_LIVE = 300
+
+export function LogPage() {
+  const [rows, setRows] = useState<LogRow[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [client, setClient] = useState('')
+  const [q, setQ] = useState('')
+  const [onlyBlocked, setOnlyBlocked] = useState(false)
+  const [live, setLive] = useState(false)
+  const [more, setMore] = useState(true)
+  const listNames = useListNames()
+  const clients = useClients()
+  const filters = useRef({ client, q, onlyBlocked })
+  filters.current = { client, q, onlyBlocked }
+
+  const query = (before?: number) => {
+    const p = new URLSearchParams({ limit: '100' })
+    if (client) p.set('client', client)
+    if (q.trim()) p.set('q', q.trim())
+    if (onlyBlocked) p.set('only_blocked', 'true')
+    if (before) p.set('before_ts', String(before))
+    return api<LogRow[]>(`/log?${p}`)
+  }
+
+  const load = () => query().then((r) => { setRows(r); setMore(r.length === 100); setError(null) }).catch((e) => setError(e.message))
+  useEffect(() => {
+    const t = setTimeout(load, 250)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, q, onlyBlocked])
+
+  useEffect(() => {
+    if (!live) return
+    const es = new EventSource(`/api/log/live${client ? `?client=${encodeURIComponent(client)}` : ''}`)
+    es.onmessage = (m) => {
+      const ev = JSON.parse(m.data) as LiveEvent
+      const f = filters.current
+      if (f.onlyBlocked && ev.action !== 'block') return
+      if (f.q && !ev.domain.includes(f.q.trim().toLowerCase())) return
+      setRows((r) => [{ ...ev, client: String(ev.client), client_name: null }, ...r].slice(0, MAX_LIVE))
+    }
+    es.onerror = () => setError('A conexão ao vivo caiu. Tentando de novo.')
+    es.onopen = () => setError(null)
+    return () => es.close()
+  }, [live, client])
+
+  const older = async () => {
+    const last = rows[rows.length - 1]
+    if (!last) return
+    const r = await query(last.ts_ms)
+    setRows((x) => [...x, ...r])
+    setMore(r.length === 100)
+  }
+
+  return (
+    <>
+      <PageHead title="Cada consulta," accent="em tempo real" lede="Veja o que cada aparelho pediu e bloqueie com um clique.">
+        <label className="row" style={{ gap: 8, fontSize: 13, color: 'var(--muted)' }}>
+          <Switch checked={live} onChange={setLive} label="Ao vivo" />Ao vivo
+        </label>
+      </PageHead>
+      <div className="row" style={{ marginBottom: 14 }}>
+        <div className="row" style={{ position: 'relative', flex: '1 1 240px', gap: 0 }}>
+          <span style={{ position: 'absolute', left: 10, width: 16, color: 'var(--faint)', display: 'flex' }}>{Icons.search}</span>
+          <input className="input" style={{ paddingLeft: 34, width: '100%' }} placeholder="Buscar domínio" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar domínio" />
+        </div>
+        <select className="select" value={client} onChange={(e) => setClient(e.target.value)} aria-label="Aparelho">
+          <option value="">Todos os aparelhos</option>
+          {clients.map((c) => <option key={c.ip} value={c.ip}>{c.name ? `${c.name} (${c.ip})` : c.ip}</option>)}
+        </select>
+        <label className="row" style={{ gap: 8, fontSize: 13, color: 'var(--muted)' }}>
+          <Switch checked={onlyBlocked} onChange={setOnlyBlocked} label="Só bloqueados" />Só bloqueados
+        </label>
+      </div>
+      <ErrorNote error={error} />
+      <div className="table-wrap appear" style={{ marginTop: error ? 14 : 0 }}>
+        {rows.length === 0 ? (
+          <Empty title="Nenhuma consulta encontrada">Mude os filtros ou espere os aparelhos usarem a internet.</Empty>
+        ) : (
+          <table>
+            <thead><tr><th>Hora</th><th>Aparelho</th><th>Domínio</th><th>Tipo</th><th>Situação</th><th>Motivo</th><th>Tempo</th><th /></tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={`${r.ts_ms}-${i}`}>
+                  <td className="dim num">{fmtTime(r.ts_ms)}</td>
+                  <td className="dim">{r.client_name ?? clientLabel(r.client, clients)}</td>
+                  <td className="domain">{r.domain}</td>
+                  <td className="dim">{qtypeName(r.qtype)}</td>
+                  <td><ActionTag action={r.action} reason={r.reason} /></td>
+                  <td className="dim">{reasonText(r.reason, listNames) || (r.cached ? 'Cache' : r.upstream ?? '—')}</td>
+                  <td className="dim num">{r.elapsed_us < 1000 ? `${r.elapsed_us} µs` : `${Math.round(r.elapsed_us / 1000)} ms`}</td>
+                  <td className="actions"><DomainActions domain={r.domain} blocked={r.action === 'block'} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {!live && more && rows.length > 0 && (
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}><button className="btn" onClick={older}>Carregar mais antigas</button></div>
+      )}
+    </>
+  )
+}

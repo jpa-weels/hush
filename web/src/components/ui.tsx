@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { addRule, type Reason } from '../api'
+import { Icons } from '../icons'
+
+// ---- toast ----
+export function toast(message: string) {
+  window.dispatchEvent(new CustomEvent('addns:toast', { detail: message }))
+}
+
+export function ToastHost() {
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => {
+    let t: number | undefined
+    const on = (e: Event) => {
+      setMsg((e as CustomEvent<string>).detail)
+      clearTimeout(t)
+      t = window.setTimeout(() => setMsg(null), 3200)
+    }
+    window.addEventListener('addns:toast', on)
+    return () => window.removeEventListener('addns:toast', on)
+  }, [])
+  return msg ? <div className="toast" role="status">{msg}</div> : null
+}
+
+// ---- data loading ----
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = [], refreshMs?: number) {
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reload = useCallback(() => load().then((d) => { setData(d); setError(null) }).catch((e) => setError(e.message)), deps)
+  useEffect(() => {
+    reload()
+    if (!refreshMs) return
+    const t = window.setInterval(reload, refreshMs)
+    return () => clearInterval(t)
+  }, [reload, refreshMs])
+  return { data, error, reload, setData }
+}
+
+// ---- page header ----
+export function PageHead({ eyebrow, title, accent, lede, children }: { eyebrow?: ReactNode; title: string; accent?: string; lede?: string; children?: ReactNode }) {
+  return (
+    <header className="page-head">
+      <div>
+        {eyebrow && <div className="eyebrow appear">{eyebrow}</div>}
+        <h1 className="title appear" style={{ '--d': '0.08s' } as React.CSSProperties}>
+          {title} {accent && <em>{accent}</em>}
+        </h1>
+        {lede && <p className="lede appear" style={{ '--d': '0.16s' } as React.CSSProperties}>{lede}</p>}
+      </div>
+      {children && <div className="row appear" style={{ '--d': '0.2s' } as React.CSSProperties}>{children}</div>}
+    </header>
+  )
+}
+
+export function ErrorNote({ error }: { error: string | null }) {
+  if (!error) return null
+  return <div className="notice notice-error" role="alert">{Icons.warn}<span>{error}</span></div>
+}
+
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+  return <div className="empty"><strong>{title}</strong>{children}</div>
+}
+
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className="switch" onClick={() => onChange(!checked)} />
+}
+
+export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="seg" role="group" aria-label={label}>
+      {options.map(([v, l]) => (
+        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>
+      ))}
+    </div>
+  )
+}
+
+// ---- reasons ----
+export function reasonText(r: Reason, listNames: Record<number, string> = {}): string {
+  switch (r.kind) {
+    case 'manual_block': return 'Bloqueado por você'
+    case 'manual_allow': return 'Liberado por você'
+    case 'list': return `Lista: ${listNames[r.list] ?? `#${r.list}`}`
+    case 'list_exception': return `Exceção da lista ${listNames[r.list] ?? `#${r.list}`}`
+    case 'auto': return 'Automático'
+    case 'auto_marked': return 'Suspeito (só marcado)'
+    case 'cname': return `Disfarçado (CNAME para ${r.target})`
+    default: return ''
+  }
+}
+
+export function ActionTag({ action, reason }: { action: 'allow' | 'block'; reason: Reason }) {
+  if (action === 'block') {
+    const auto = reason.kind === 'auto'
+    return <span className={`tag ${auto ? 'tag-auto' : 'tag-blocked'}`}>{Icons.block}{auto ? 'Automático' : 'Bloqueado'}</span>
+  }
+  if (reason.kind === 'auto_marked') return <span className="tag tag-auto">Suspeito</span>
+  return <span className="tag tag-allowed">{Icons.check}Liberado</span>
+}
+
+/** Block / allow buttons for one domain. */
+export function DomainActions({ domain, blocked, onDone }: { domain: string; blocked: boolean; onDone?: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const run = async (kind: 'block' | 'allow') => {
+    setBusy(true)
+    try {
+      await addRule(kind, domain)
+      toast(kind === 'block' ? `${domain} bloqueado` : `${domain} liberado`)
+      onDone?.()
+    } catch (e) {
+      toast((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return blocked ? (
+    <button className="btn btn-sm" disabled={busy} onClick={() => run('allow')}>{Icons.check}Liberar</button>
+  ) : (
+    <button className="btn btn-sm btn-block" disabled={busy} onClick={() => run('block')}>{Icons.block}Bloquear</button>
+  )
+}
