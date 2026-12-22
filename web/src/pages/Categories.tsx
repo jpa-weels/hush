@@ -8,6 +8,7 @@ type Who = { clients: Client[]; groups: Group[] }
 const whoLabel = (entry: string, who: Who) =>
   entry.startsWith('group:') ? `perfil ${who.groups.find((g) => `group:${g.id}` === entry)?.name ?? '(apagado)'}` : clientLabel(entry, who.clients)
 import { Icons } from '../icons'
+import { ProfilesCard } from './Profiles'
 
 /** Four columns balanced by number of services; a card missing here goes to the shortest column. */
 const COLUMNS = [['social'], ['shopping'], ['video', 'messages'], ['games', 'bets', 'adult']]
@@ -70,7 +71,8 @@ export function CategoriesTab() {
   const cards = useLoad(() => api<CategoryCard[]>('/categories'), [], 30000)
   const [editing, setEditing] = useState<Editing | null>(null)
   const clients = useClients()
-  const groups = useLoad(() => api<Group[]>('/groups')).data ?? []
+  const groupsLoad = useLoad(() => api<Group[]>('/groups'))
+  const groups = groupsLoad.data ?? []
   const who: Who = { clients, groups }
 
   const set = async (services: CategoryService[], enabled: boolean, what: string) => {
@@ -155,6 +157,7 @@ export function CategoriesTab() {
       <p className="dim" style={{ margin: '0 0 16px', fontSize: 13.5 }}>
         Ligue um cartão para bloquear todos os serviços dele, ou ligue só os que quiser. No relógio você cria horários para liberar ou bloquear sozinho. Uma regra Liberar feita por você continua valendo.
       </p>
+      <ProfilesCard clients={clients} onSaved={() => { groupsLoad.reload(); cards.reload() }} />
       <div className="cat-top">
         {TOP.map((id) => cards.data?.find((c) => c.id === id)).filter((c): c is CategoryCard => !!c).map((c, i) => card(c, 0.05 * i, true))}
       </div>

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { api, type Client } from '../api'
 import { Empty, ErrorNote, PageHead, toast, useLoad } from '../components/ui'
 import { navigate } from '../router'
-import { ProfilesCard } from './Profiles'
 import { UsageCard } from './Usage'
 
 export function ClientsPage() {
@@ -54,7 +53,6 @@ export function ClientsPage() {
         <button className="btn" onClick={prune} disabled={busy || !data?.length}>Limpar inativos</button>
       </PageHead>
       <ErrorNote error={error} />
-      <ProfilesCard clients={data ?? []} />
       <UsageCard clients={data ?? []} />
       <div className="table-wrap appear" style={{ marginTop: 16 }}>
         {data && data.length === 0 ? <Empty title="Nenhum aparelho ainda">Eles aparecem assim que usarem este DNS.</Empty> : (

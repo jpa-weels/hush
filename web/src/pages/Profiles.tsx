@@ -4,8 +4,8 @@ import { ErrorNote, toast, useLoad } from '../components/ui'
 import { clientLabel } from '../hooks'
 import { Icons } from '../icons'
 
-/** Aparelhos > Perfis: named sets of devices used by the Categorias schedules. */
-export function ProfilesCard({ clients }: { clients: Client[] }) {
+/** Regras > Categorias > Perfis de aparelhos: named sets of devices used by the Categorias schedules. */
+export function ProfilesCard({ clients, onSaved }: { clients: Client[]; onSaved?: () => void }) {
   const saved = useLoad(() => api<Group[]>('/groups'))
   const [rows, setRows] = useState<Group[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -30,6 +30,7 @@ export function ProfilesCard({ clients }: { clients: Client[] }) {
       await api('/groups', { method: 'PUT', body: { groups: rows } })
       toast('Perfis salvos')
       saved.reload()
+      onSaved?.()
     } catch (e) {
       setError((e as Error).message)
     }
@@ -38,10 +39,10 @@ export function ProfilesCard({ clients }: { clients: Client[] }) {
   const ips = [...new Set([...clients.map((c) => c.ip), ...rows.flatMap((g) => g.devices)])]
 
   return (
-    <section className="card stack appear">
+    <section className="card stack appear" style={{ marginBottom: 14 }}>
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <h2 className="section" style={{ margin: 0 }}>Perfis</h2>
+          <h2 className="section" style={{ margin: 0 }}>Perfis de aparelhos</h2>
           <p className="dim" style={{ margin: '4px 0 0', fontSize: 13 }}>Junte aparelhos num perfil, como Crianças, e use o perfil nos horários das Categorias. Um aparelho novo que entra no perfil já segue as regras dele.</p>
         </div>
         <div className="row" style={{ gap: 8 }}>

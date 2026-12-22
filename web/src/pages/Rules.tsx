@@ -38,10 +38,9 @@ export function RulesPage() {
 
   return (
     <>
-      <PageHead title="Suas" accent="regras" lede="Bloqueie ou libere domínios na mão. Vale também para todos os subdomínios. Liberar sempre vence." />
-      <div className="row appear" style={{ marginBottom: 16 }}>
+      <PageHead title="Suas" accent="regras" lede="Bloqueie ou libere domínios na mão. Vale também para todos os subdomínios. Liberar sempre vence.">
         <Seg label="Aba" value={tab} onChange={setTab} options={[['rules', 'Domínios'], ['categories', 'Categorias']]} />
-      </div>
+      </PageHead>
       {tab === 'categories' ? <CategoriesTab /> : <>
       <ErrorNote error={error} />
       <form className="card stack appear" style={{ marginBottom: 16 }} onSubmit={add}>
