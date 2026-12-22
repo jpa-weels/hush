@@ -32,6 +32,9 @@ const fn s(id: &'static str, name: &'static str, domains: &'static [&'static str
     Service { id, name, domains, list: None, rewrite: None }
 }
 
+/// Google search hosts for the countries a Brazilian home most likely ends up on.
+const GOOGLE_HOSTS: &[&str] = &["www.google.com", "google.com", "www.google.com.br", "google.com.br", "www.google.pt", "google.pt", "www.google.com.ar", "google.com.ar", "www.google.com.mx", "google.com.mx", "www.google.es", "google.es", "www.google.co.uk", "google.co.uk", "www.google.ca", "google.ca", "www.google.de", "google.de", "www.google.fr", "google.fr", "www.google.it", "google.it", "www.google.cl", "google.cl", "www.google.com.co", "google.com.co", "www.google.com.pe", "google.com.pe", "www.google.com.py", "google.com.py", "www.google.com.uy", "google.com.uy"];
+
 const fn safe(id: &'static str, name: &'static str, hosts: &'static [&'static str], target: &'static str) -> Service {
     Service { id, name, domains: hosts, list: None, rewrite: Some(target) }
 }
@@ -128,6 +131,7 @@ pub const CATALOG: &[Card] = &[
         about: "Sites pornográficos.",
         services: &[
             s("adult-sites", "Principais sites", &["pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com", "youporn.com", "onlyfans.com", "chaturbate.com", "stripchat.com"]),
+            s("unfiltered-search", "Buscadores sem filtro", &["yandex.com", "yandex.ru", "ya.ru", "yandex.com.br", "search.brave.com", "search.yahoo.com", "ecosia.org", "startpage.com"]),
             Service { id: "nsfw-list", name: "Lista NSFW (milhares de sites)", domains: &[], list: Some(NSFW_LIST), rewrite: None },
         ],
     },
@@ -136,7 +140,7 @@ pub const CATALOG: &[Card] = &[
         name: "Busca segura",
         about: "Liga a Busca Segura e o Modo restrito sem bloquear os sites.",
         services: &[
-            safe("google-safe", "Google (Busca Segura)", &["www.google.com", "google.com", "www.google.com.br", "google.com.br"], "forcesafesearch.google.com"),
+            safe("google-safe", "Google (Busca Segura)", GOOGLE_HOSTS, "forcesafesearch.google.com"),
             safe("youtube-moderate", "YouTube restrito (moderado)", YOUTUBE_HOSTS, "restrictmoderate.youtube.com"),
             safe("youtube-strict", "YouTube restrito (rigoroso)", YOUTUBE_HOSTS, "restrict.youtube.com"),
             safe("bing-safe", "Bing (SafeSearch)", &["www.bing.com", "bing.com"], "strict.bing.com"),

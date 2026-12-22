@@ -313,3 +313,15 @@ async fn usage_shows_each_service_a_device_used_with_minutes_and_blocked_tries()
     assert!(list.iter().any(|x| x["service"] == "tiktok"));
     assert_eq!(list.len(), 2, "example.com não é de nenhum serviço");
 }
+
+#[tokio::test]
+async fn adult_card_can_block_search_engines_without_a_safe_mode_and_google_covers_other_countries() {
+    let a = logged().await;
+    a.call(Method::PUT, "/api/categories", Some(json!({"services": ["unfiltered-search", "google-safe"], "enabled": true}))).await;
+    let engine = a.api.app.engine.load();
+    for d in ["yandex.ru", "search.brave.com", "br.search.yahoo.com"] {
+        assert!(matches!(engine.decide(d).reason, Reason::Category { .. }), "{d} bloqueado");
+    }
+    assert!(matches!(engine.decide("www.google.pt").reason, Reason::SafeSearch { .. }));
+    assert_eq!(engine.decide("www.yahoo.com").reason, Reason::None, "o portal do Yahoo continua");
+}
