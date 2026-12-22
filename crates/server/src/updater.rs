@@ -22,10 +22,12 @@ pub async fn rebuild_engine(state: &AppState) -> anyhow::Result<()> {
     let lists = state.db.lists_all().await?;
     let rules = state.db.rules_all().await?;
     let auto = state.settings.load().auto;
-    let category_block = crate::categories::engine_input(&crate::categories::blocked_now(state).await?);
+    let now = crate::categories::blocked_now(state).await?;
+    let category_block = crate::categories::engine_input(&now.network);
+    let category_by_client: Vec<_> = now.devices.iter().map(|(ip, set)| (ip.clone(), crate::categories::engine_input(set))).collect();
     let paths: Vec<(ListId, PathBuf)> = lists.iter().filter(|l| l.enabled).map(|l| (l.id, list_path(state, l.id))).collect();
     let engine = tokio::task::spawn_blocking(move || {
-        let mut input = EngineInput { auto, category_block, ..Default::default() };
+        let mut input = EngineInput { auto, category_block, category_by_client, ..Default::default() };
         for (id, path) in paths {
             if let Ok(text) = std::fs::read_to_string(&path) {
                 input.lists.push((id, parse_list(&text)));

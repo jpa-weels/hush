@@ -35,8 +35,8 @@ pub async fn categories(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiRes
             let (blocked_now, next) = match s.list {
                 Some(_) => (enabled, None),
                 None => (
-                    categories::blocked_at(&on, &schedules, s.id, now),
-                    categories::next_change(&on, &schedules, s.id, now).map(|m| json!({ "weekday": m.weekday, "time": m.hhmm() })),
+                    categories::blocked_at(&on, &schedules, s.id, now, None),
+                    categories::next_change(&on, &schedules, s.id, now, None).map(|m| json!({ "weekday": m.weekday, "time": m.hhmm() })),
                 ),
             };
             services.push(json!({
@@ -83,6 +83,8 @@ pub struct SchedIn {
     from: String,
     to: String,
     action: categories::SchedAction,
+    #[serde(default)]
+    devices: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -98,7 +100,10 @@ pub async fn schedules_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b
         let mut days = s.days;
         days.sort_unstable();
         days.dedup();
-        let s = Schedule { target: b.target.clone(), days, from: s.from.trim().to_string(), to: s.to.trim().to_string(), action: s.action };
+        let mut devices: Vec<String> = s.devices.iter().map(|d| d.trim().to_string()).collect();
+        devices.sort();
+        devices.dedup();
+        let s = Schedule { target: b.target.clone(), days, from: s.from.trim().to_string(), to: s.to.trim().to_string(), action: s.action, devices };
         categories::validate(&s).map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))?;
         new.push(s);
     }

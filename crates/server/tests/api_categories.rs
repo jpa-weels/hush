@@ -143,3 +143,38 @@ async fn bad_schedules_are_refused_with_a_message() {
         assert!(v["error"].as_str().is_some_and(|e| !e.is_empty()), "{v}");
     }
 }
+
+/// Asks the DNS for `name` as if it came from `client`; true when it answers 0.0.0.0.
+async fn blocked_for(a: &Api, client: &str, name: &str) -> bool {
+    use hickory_proto::op::{Message, MessageType, OpCode, Query};
+    use hickory_proto::rr::{Name, RData, RecordType};
+    let mut m = Message::new(7, MessageType::Query, OpCode::Query);
+    m.metadata.recursion_desired = true;
+    m.add_query(Query::query(Name::from_ascii(name).unwrap(), RecordType::A));
+    let r = addns::dns::handle(&a.api.app, client.parse().unwrap(), &m).await;
+    r.answers.iter().any(|rec| matches!(&rec.data, RData::A(ip) if ip.0.is_unspecified()))
+}
+
+#[tokio::test]
+async fn whole_day_rule_for_the_kids_phone_only_blocks_that_phone() {
+    let a = logged().await;
+    let kid = json!({"target": "social", "schedules": [{"days": [1, 2, 3, 4, 5, 6, 7], "from": "00:00", "to": "24:00", "action": "block", "devices": ["192.168.0.20"]}]});
+    let (s, _, _) = a.call(Method::PUT, "/api/categories/schedules", Some(kid)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(blocked_for(&a, "192.168.0.20", "www.instagram.com.").await, "celular do filho");
+    assert!(!blocked_for(&a, "192.168.0.157", "www.instagram.com.").await, "PC do Jean");
+
+    let (_, v, _) = a.call(Method::GET, "/api/categories", None).await;
+    assert_eq!(card(&v, "social")["schedules"][0]["devices"], json!(["192.168.0.20"]));
+    assert_eq!(service(&v, "instagram")["blocked_now"], false, "a situação mostrada é a da rede");
+}
+
+#[tokio::test]
+async fn everyone_blocked_except_one_device() {
+    let a = logged().await;
+    a.call(Method::PUT, "/api/categories", Some(json!({"services": ["youtube"], "enabled": true}))).await;
+    let pc = json!({"target": "youtube", "schedules": [{"days": [1, 2, 3, 4, 5, 6, 7], "from": "00:00", "to": "24:00", "action": "allow", "devices": ["192.168.0.157"]}]});
+    a.call(Method::PUT, "/api/categories/schedules", Some(pc)).await;
+    assert!(!blocked_for(&a, "192.168.0.157", "www.youtube.com.").await);
+    assert!(blocked_for(&a, "192.168.0.30", "www.youtube.com.").await);
+}

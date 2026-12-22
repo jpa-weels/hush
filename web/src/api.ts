@@ -86,7 +86,8 @@ export interface SiteDomain { domain: string; registrable: string | null; count:
 export type AiCategory = 'ad' | 'tracker' | 'malware' | 'normal' | 'unsure'
 export interface AiVerdict { domain: string; block: boolean; category: AiCategory; reason: string; source: 'auto' | 'recording'; model: string; ts_ms: number }
 /** 1 = Monday ... 7 = Sunday. A window that crosses midnight belongs to the day it starts. */
-export interface Schedule { days: number[]; from: string; to: string; action: 'allow' | 'block' }
+/** `devices`: IPs the rule applies to; empty = every device. `to` may be "24:00" (whole day). */
+export interface Schedule { days: number[]; from: string; to: string; action: 'allow' | 'block'; devices: string[] }
 export interface CategoryService {
   id: string; name: string; domains: string[]; list: boolean
   /** The switch: the normal state. */

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { api, type CategoryCard, type CategoryService, type Schedule } from '../api'
+import { api, type CategoryCard, type CategoryService, type Client, type Schedule } from '../api'
 import { Empty, ErrorNote, Seg, Switch, toast, useLoad } from '../components/ui'
+import { clientLabel, useClients } from '../hooks'
 import { Icons } from '../icons'
 
 /** Four columns balanced by number of services; a card missing here goes to the shortest column. */
@@ -23,6 +24,18 @@ const SHORT = ['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom']
 
 /** Today as 1 = Monday ... 7 = Sunday, in the browser's clock. */
 const today = () => ((new Date().getDay() + 6) % 7) + 1
+
+const WHOLE_DAY = (s: Schedule) => s.from === '00:00' && s.to === '24:00'
+
+function devicesText(devices: string[], clients: Client[]): string {
+  if (devices.length === 0) return ''
+  return ` · só ${devices.map((d) => clientLabel(d, clients)).join(', ')}`
+}
+
+function scheduleText(s: Schedule, clients: Client[]): string {
+  const when = WHOLE_DAY(s) ? 'o dia todo' : `${s.from}–${s.to}`
+  return `${s.action === 'allow' ? 'Libera' : 'Bloqueia'} ${when}, ${daysText(s.days)}${devicesText(s.devices, clients)}`
+}
 
 function daysText(days: number[]): string {
   const d = [...days].sort()
@@ -49,6 +62,7 @@ export function CategoriesTab() {
   // Refreshes by itself so "Liberado agora" turns into "Bloqueado agora" when a window closes.
   const cards = useLoad(() => api<CategoryCard[]>('/categories'), [], 30000)
   const [editing, setEditing] = useState<Editing | null>(null)
+  const clients = useClients()
 
   const set = async (services: CategoryService[], enabled: boolean, what: string) => {
     const ids = new Set(services.map((s) => s.id))
@@ -95,7 +109,7 @@ export function CategoriesTab() {
                         {c.about}{' '}
                         {anySched ? <strong>{nowOn} de {c.services.length} bloqueados agora</strong> : on > 0 ? <strong>{on} de {c.services.length} bloqueados</strong> : 'Nada bloqueado.'}
                       </p>
-                      {c.schedules.length > 0 && <p className="cat-sched-sum">{Icons.clock}{c.schedules.map((s) => `${s.action === 'allow' ? 'Libera' : 'Bloqueia'} ${s.from}–${s.to}, ${daysText(s.days)}`).join(' · ')}</p>}
+                      {c.schedules.map((s, k) => <p key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(s, clients)}</p>)}
                       {cardNow && <div className={`cat-now ${cardNow.blocked ? 'blocked' : 'allowed'}`}>{cardNow.text}</div>}
                     </div>
                     <div className="cat-tools">
@@ -115,6 +129,7 @@ export function CategoriesTab() {
                               {s.list ? 'Lista com milhares de sites, atualizada sozinha. Aparece em Listas.' : s.domains.join(', ')}
                             </div>
                             {status && <div className={`cat-now ${s.blocked_now ? 'blocked' : 'allowed'}`}>{Icons.clock}{status}</div>}
+                            {s.schedules.filter((x) => x.devices.length > 0).map((x, k) => <div key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(x, clients)}</div>)}
                           </div>
                           <div className="cat-tools">
                             {!s.list && (
@@ -133,13 +148,13 @@ export function CategoriesTab() {
           </div>
         ))}
       </div>
-      {editing && <ScheduleEditor editing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); cards.reload() }} />}
+      {editing && <ScheduleEditor editing={editing} clients={clients} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); cards.reload() }} />}
     </>
   )
 }
 
-function ScheduleEditor({ editing, onClose, onSaved }: { editing: Editing; onClose: () => void; onSaved: () => void }) {
-  const [rows, setRows] = useState<Schedule[]>(editing.schedules.map((s) => ({ ...s, days: [...s.days] })))
+function ScheduleEditor({ editing, clients, onClose, onSaved }: { editing: Editing; clients: Client[]; onClose: () => void; onSaved: () => void }) {
+  const [rows, setRows] = useState<Schedule[]>(editing.schedules.map((s) => ({ ...s, days: [...s.days], devices: [...(s.devices ?? [])] })))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -156,8 +171,8 @@ function ScheduleEditor({ editing, onClose, onSaved }: { editing: Editing; onClo
   }
   // A blocked card most likely wants a break; a released one, a curfew.
   const add = () => setRows([...rows, editing.blocked !== false
-    ? { days: [1, 2, 3, 4, 5], from: '12:00', to: '13:30', action: 'allow' }
-    : { days: [1, 2, 3, 4, 5, 6, 7], from: '22:00', to: '07:00', action: 'block' }])
+    ? { days: [1, 2, 3, 4, 5], from: '12:00', to: '13:30', action: 'allow', devices: [] }
+    : { days: [1, 2, 3, 4, 5, 6, 7], from: '22:00', to: '07:00', action: 'block', devices: [] }])
 
   const save = async () => {
     setBusy(true)
@@ -180,7 +195,7 @@ function ScheduleEditor({ editing, onClose, onSaved }: { editing: Editing; onClo
         <p className="dim" style={{ margin: '0 0 14px', fontSize: 13 }}>
           {editing.blocked === null ? 'Fora desses horários vale o botão de cada serviço.' : `Fora desses horários vale o botão, que está em ${editing.blocked ? 'bloqueado' : 'liberado'}.`}
           {editing.card ? ' Vale para todos os serviços do cartão. Um horário no próprio serviço vence o do cartão.' : ' Este horário vence o do cartão.'}
-          {' '}Um horário que passa da meia-noite (22:00 às 07:00) termina no dia seguinte.
+          {' '}Um horário que passa da meia-noite (22:00 às 07:00) termina no dia seguinte. Uma regra só para alguns aparelhos vence a regra para todos.
         </p>
         {rows.length === 0 && <p className="dim" style={{ fontSize: 13 }}>Nenhum horário ainda.</p>}
         <div className="stack" style={{ gap: 10 }}>
@@ -193,11 +208,20 @@ function ScheduleEditor({ editing, onClose, onSaved }: { editing: Editing; onClo
                 ))}
               </div>
               <div className="row" style={{ gap: 6, alignItems: 'center' }}>
-                <input className="input" type="time" value={r.from} aria-label="Início" onChange={(e) => change(i, { from: e.target.value })} />
-                <span className="dim">às</span>
-                <input className="input" type="time" value={r.to} aria-label="Fim" onChange={(e) => change(i, { to: e.target.value })} />
+                <label className="whole-day">
+                  <input type="checkbox" checked={WHOLE_DAY(r)} onChange={(e) => change(i, e.target.checked ? { from: '00:00', to: '24:00' } : { from: '08:00', to: '18:00' })} />
+                  Dia inteiro
+                </label>
+                {!WHOLE_DAY(r) && (
+                  <>
+                    <input className="input" type="time" value={r.from} aria-label="Início" onChange={(e) => change(i, { from: e.target.value })} />
+                    <span className="dim">às</span>
+                    <input className="input" type="time" value={r.to} aria-label="Fim" onChange={(e) => change(i, { to: e.target.value })} />
+                  </>
+                )}
               </div>
-              <button type="button" className="btn btn-sm btn-ghost" aria-label="Remover horário" onClick={() => setRows(rows.filter((_, k) => k !== i))}>{Icons.trash}</button>
+              <DevicePicker value={r.devices} clients={clients} onChange={(devices) => change(i, { devices })} />
+              <button type="button" className="btn btn-sm btn-ghost sched-del" aria-label="Remover horário" onClick={() => setRows(rows.filter((_, k) => k !== i))}>{Icons.trash}</button>
             </div>
           ))}
         </div>
@@ -208,6 +232,34 @@ function ScheduleEditor({ editing, onClose, onSaved }: { editing: Editing; onClo
           <button type="button" className="btn btn-solid" disabled={busy} onClick={save}>{Icons.check}Salvar</button>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** "Todos os aparelhos" or a chosen few, from the Aparelhos list. */
+function DevicePicker({ value, clients, onChange }: { value: string[]; clients: Client[]; onChange: (v: string[]) => void }) {
+  const [open, setOpen] = useState(false)
+  // A device chosen before may have left the Aparelhos list: keep showing it.
+  const ips = [...new Set([...clients.map((c) => c.ip), ...value])]
+  const label = value.length === 0 ? 'Todos os aparelhos' : value.length === 1 ? clientLabel(value[0], clients) : `${value.length} aparelhos`
+  const toggle = (ip: string) => onChange(value.includes(ip) ? value.filter((x) => x !== ip) : [...value, ip])
+  return (
+    <div className="device-picker">
+      <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{Icons.clients}{label}</button>
+      {open && (
+        <div className="device-menu" role="group" aria-label="Aparelhos">
+          <label><input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} />Todos os aparelhos</label>
+          {ips.map((ip) => (
+            <label key={ip}>
+              <input type="checkbox" checked={value.includes(ip)} onChange={() => toggle(ip)} />
+              <span>{clientLabel(ip, clients)}</span>{clientLabel(ip, clients) !== ip && <span className="dim">{ip}</span>}
+            </label>
+          ))}
+          {ips.length === 0 && <p className="dim">Nenhum aparelho usou o DNS ainda.</p>}
+          <p className="hint">O aparelho é reconhecido pelo IP. Fixe o IP dele no roteador para a regra não mudar de aparelho.</p>
+          <button type="button" className="btn btn-sm" style={{ alignSelf: 'flex-end' }} onClick={() => setOpen(false)}>{Icons.check}Pronto</button>
+        </div>
+      )}
     </div>
   )
 }

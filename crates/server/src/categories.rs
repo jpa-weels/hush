@@ -157,6 +157,9 @@ pub struct Schedule {
     pub from: String,
     pub to: String,
     pub action: SchedAction,
+    /// Device IPs the rule applies to; empty = every device.
+    #[serde(default)]
+    pub devices: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,10 +189,11 @@ impl Moment {
     }
 }
 
+/// Minutes of the day. "24:00" is accepted (1440): the end of a whole-day rule.
 pub fn parse_hhmm(s: &str) -> Option<u16> {
     let (h, m) = s.trim().split_once(':')?;
     let (h, m): (u16, u16) = (h.parse().ok()?, m.parse().ok()?);
-    (h < 24 && m < 60).then_some(h * 60 + m)
+    ((h < 24 && m < 60) || (h, m) == (24, 0)).then_some(h * 60 + m)
 }
 
 /// Local time for a UTC instant and an offset in minutes (Brasília = -180).
@@ -218,8 +222,14 @@ pub fn validate(s: &Schedule) -> Result<(), &'static str> {
         (Some(f), Some(t)) => (f, t),
         _ => return Err("Horário inválido. Use HH:MM"),
     };
+    if from == 24 * 60 {
+        return Err("O início não pode ser 24:00");
+    }
     if from == to {
         return Err("O início e o fim não podem ser iguais");
+    }
+    if s.devices.iter().any(|d| d.parse::<std::net::IpAddr>().is_err()) {
+        return Err("Aparelho inválido");
     }
     Ok(())
 }
@@ -236,39 +246,60 @@ fn active(s: &Schedule, m: Moment) -> bool {
 }
 
 /// What the active windows of one target say right now: Block wins over Allow.
-fn verdict(schedules: &[Schedule], target: &str, m: Moment) -> Option<bool> {
+/// `device`: Some(ip) looks only at rules naming that device; None at rules for everyone.
+fn verdict(schedules: &[Schedule], target: &str, m: Moment, device: Option<&str>) -> Option<bool> {
     let mut out = None;
-    for s in schedules.iter().filter(|s| s.target == target && active(s, m)) {
+    let fits = |s: &Schedule| match device {
+        Some(ip) => s.devices.iter().any(|d| d == ip),
+        None => s.devices.is_empty(),
+    };
+    for s in schedules.iter().filter(|s| s.target == target && fits(s) && active(s, m)) {
         out = Some(out.unwrap_or(false) || s.action == SchedAction::Block);
     }
     out
 }
 
-/// Whether a fixed-domain service is blocked at `m`: its own window, then its
-/// card's window, then the switch.
-pub fn blocked_at(on: &BTreeSet<String>, schedules: &[Schedule], service: &str, m: Moment) -> bool {
-    verdict(schedules, service, m)
-        .or_else(|| card_of(service).and_then(|c| verdict(schedules, c.id, m)))
+/// Whether a fixed-domain service is blocked at `m` for a device (None = the
+/// network as a whole). Order: service rule for the device, service rule for
+/// everyone, card rule for the device, card rule for everyone, the switch.
+pub fn blocked_at(on: &BTreeSet<String>, schedules: &[Schedule], service: &str, m: Moment, client: Option<&str>) -> bool {
+    let card = card_of(service).map(|c| c.id);
+    let mut tiers: Vec<(&str, Option<&str>)> = Vec::new();
+    for target in std::iter::once(service).chain(card) {
+        if client.is_some() {
+            tiers.push((target, client));
+        }
+        tiers.push((target, None));
+    }
+    tiers
+        .into_iter()
+        .find_map(|(target, device)| verdict(schedules, target, m, device))
         .unwrap_or_else(|| on.contains(service))
 }
 
-/// Ids of the fixed-domain services blocked at `m`.
-pub fn effective(on: &BTreeSet<String>, schedules: &[Schedule], m: Moment) -> BTreeSet<String> {
+/// Ids of the fixed-domain services blocked at `m` for a device (None = network).
+pub fn effective(on: &BTreeSet<String>, schedules: &[Schedule], m: Moment, client: Option<&str>) -> BTreeSet<String> {
     CATALOG
         .iter()
         .flat_map(|c| c.services)
-        .filter(|s| s.list.is_none() && blocked_at(on, schedules, s.id, m))
+        .filter(|s| s.list.is_none() && blocked_at(on, schedules, s.id, m, client))
         .map(|s| s.id.to_string())
         .collect()
 }
 
+/// Devices named in any rule, sorted, once each.
+pub fn devices(schedules: &[Schedule]) -> Vec<String> {
+    let set: BTreeSet<String> = schedules.iter().flat_map(|s| s.devices.iter().cloned()).collect();
+    set.into_iter().collect()
+}
+
 /// When a service changes state on its own (within a week), if it ever does.
-pub fn next_change(on: &BTreeSet<String>, schedules: &[Schedule], service: &str, from: Moment) -> Option<Moment> {
-    let now = blocked_at(on, schedules, service, from);
+pub fn next_change(on: &BTreeSet<String>, schedules: &[Schedule], service: &str, from: Moment, client: Option<&str>) -> Option<Moment> {
+    let now = blocked_at(on, schedules, service, from, client);
     let mut m = from;
     for _ in 0..7 * 24 * 60 {
         m = m.next();
-        if blocked_at(on, schedules, service, m) != now {
+        if blocked_at(on, schedules, service, m, client) != now {
             return Some(m);
         }
     }
@@ -297,9 +328,19 @@ pub fn now_moment(state: &AppState) -> Moment {
     moment(now_ms(), state.settings.load().tz_offset_min)
 }
 
-/// Services blocked right now, switches and schedules together.
-pub async fn blocked_now(state: &AppState) -> anyhow::Result<BTreeSet<String>> {
-    Ok(effective(&enabled(state).await?, &schedules(state).await?, now_moment(state)))
+/// Services blocked right now for the network, and for each device named in a rule.
+#[derive(Debug, PartialEq)]
+pub struct BlockedNow {
+    pub network: BTreeSet<String>,
+    pub devices: Vec<(String, BTreeSet<String>)>,
+}
+
+pub async fn blocked_now(state: &AppState) -> anyhow::Result<BlockedNow> {
+    let (on, schedules, m) = (enabled(state).await?, schedules(state).await?, now_moment(state));
+    Ok(BlockedNow {
+        network: effective(&on, &schedules, m, None),
+        devices: devices(&schedules).into_iter().map(|ip| { let set = effective(&on, &schedules, m, Some(&ip)); (ip, set) }).collect(),
+    })
 }
 
 /// Rebuilds the engine whenever a window opens or closes.
@@ -326,7 +367,7 @@ mod tests {
     use super::*;
 
     fn sched(target: &str, days: &[u8], from: &str, to: &str, action: SchedAction) -> Schedule {
-        Schedule { target: target.into(), days: days.to_vec(), from: from.into(), to: to.into(), action }
+        Schedule { target: target.into(), days: days.to_vec(), from: from.into(), to: to.into(), action, devices: vec![] }
     }
     fn at(weekday: u8, hhmm: &str) -> Moment {
         Moment { weekday, minute: parse_hhmm(hhmm).unwrap() }
@@ -351,7 +392,7 @@ mod tests {
     fn lunch_break_releases_the_card_on_weekdays_only() {
         let social = social_ids();
         let s = [sched("social", WEEKDAYS, "12:00", "13:30", SchedAction::Allow)];
-        let blocked = |m| effective(&social, &s, m).contains("instagram");
+        let blocked = |m| effective(&social, &s, m, None).contains("instagram");
         assert!(blocked(at(1, "11:59")));
         assert!(!blocked(at(1, "12:00")));
         assert!(!blocked(at(5, "13:29")));
@@ -362,7 +403,7 @@ mod tests {
     #[test]
     fn night_window_crosses_midnight_and_counts_from_the_start_day() {
         let s = [sched("games", &[1], "22:00", "07:00", SchedAction::Block)];
-        let blocked = |m| effective(&on(&[]), &s, m).contains("roblox");
+        let blocked = |m| effective(&on(&[]), &s, m, None).contains("roblox");
         assert!(!blocked(at(1, "21:59")));
         assert!(blocked(at(1, "23:00")));
         assert!(blocked(at(2, "06:59")), "terça cedo ainda é a noite de segunda");
@@ -377,7 +418,7 @@ mod tests {
             sched("social", ALL, "12:00", "13:30", SchedAction::Allow),
             sched("tiktok", ALL, "12:00", "13:30", SchedAction::Block),
         ];
-        let now = effective(&social, &s, at(3, "12:30"));
+        let now = effective(&social, &s, at(3, "12:30"), None);
         assert!(now.contains("tiktok"));
         assert!(!now.contains("instagram"));
     }
@@ -388,17 +429,17 @@ mod tests {
             sched("youtube", ALL, "08:00", "18:00", SchedAction::Allow),
             sched("youtube", ALL, "09:00", "10:00", SchedAction::Block),
         ];
-        assert!(effective(&on(&[]), &s, at(2, "09:30")).contains("youtube"));
-        assert!(!effective(&on(&["youtube"]), &s, at(2, "08:30")).contains("youtube"));
+        assert!(effective(&on(&[]), &s, at(2, "09:30"), None).contains("youtube"));
+        assert!(!effective(&on(&["youtube"]), &s, at(2, "08:30"), None).contains("youtube"));
     }
 
     #[test]
     fn next_change_points_to_the_end_of_the_window() {
         let social = social_ids();
         let s = [sched("social", WEEKDAYS, "12:00", "13:30", SchedAction::Allow)];
-        assert_eq!(next_change(&social, &s, "instagram", at(1, "12:10")), Some(at(1, "13:30")));
-        assert_eq!(next_change(&social, &s, "instagram", at(5, "14:00")), Some(at(1, "12:00")), "sexta à tarde: só na segunda");
-        assert_eq!(next_change(&social, &[], "instagram", at(1, "12:10")), None, "sem horário não muda sozinho");
+        assert_eq!(next_change(&social, &s, "instagram", at(1, "12:10"), None), Some(at(1, "13:30")));
+        assert_eq!(next_change(&social, &s, "instagram", at(5, "14:00"), None), Some(at(1, "12:00")), "sexta à tarde: só na segunda");
+        assert_eq!(next_change(&social, &[], "instagram", at(1, "12:10"), None), None, "sem horário não muda sozinho");
     }
 
     #[test]
@@ -411,6 +452,67 @@ mod tests {
         assert!(validate(&Schedule { days: vec![8], ..ok.clone() }).is_err());
         assert!(validate(&Schedule { target: "orkut".into(), ..ok.clone() }).is_err());
         assert!(validate(&Schedule { target: "nsfw-list".into(), ..ok }).is_err(), "a lista não tem horário");
+    }
+
+    fn for_devices(mut s: Schedule, devices: &[&str]) -> Schedule {
+        s.devices = devices.iter().map(|d| d.to_string()).collect();
+        s
+    }
+    const KID: Option<&str> = Some("192.168.0.20");
+    const PC: Option<&str> = Some("192.168.0.157");
+    const OTHER: Option<&str> = Some("192.168.0.30");
+
+    #[test]
+    fn a_rule_for_one_device_leaves_the_others_alone() {
+        let s = [for_devices(sched("social", ALL, "00:00", "24:00", SchedAction::Block), &["192.168.0.20"])];
+        assert!(effective(&on(&[]), &s, at(3, "15:00"), KID).contains("instagram"));
+        assert!(!effective(&on(&[]), &s, at(3, "15:00"), OTHER).contains("instagram"));
+        assert!(!effective(&on(&[]), &s, at(3, "15:00"), None).contains("instagram"), "a rede segue o botão");
+    }
+
+    #[test]
+    fn a_device_rule_beats_a_rule_for_everyone_on_the_same_card() {
+        let s = [
+            sched("social", ALL, "00:00", "24:00", SchedAction::Block),
+            for_devices(sched("social", ALL, "00:00", "24:00", SchedAction::Allow), &["192.168.0.157"]),
+        ];
+        assert!(!effective(&on(&[]), &s, at(1, "10:00"), PC).contains("instagram"), "o PC do Jean é a exceção");
+        assert!(effective(&on(&[]), &s, at(1, "10:00"), OTHER).contains("instagram"));
+    }
+
+    #[test]
+    fn a_service_rule_for_everyone_still_beats_a_card_rule_for_the_device() {
+        let s = [
+            for_devices(sched("social", ALL, "00:00", "24:00", SchedAction::Allow), &["192.168.0.157"]),
+            sched("tiktok", ALL, "00:00", "24:00", SchedAction::Block),
+        ];
+        assert!(effective(&on(&[]), &s, at(1, "10:00"), PC).contains("tiktok"));
+    }
+
+    #[test]
+    fn whole_day_runs_from_midnight_to_midnight() {
+        let s = [sched("games", &[6, 7], "00:00", "24:00", SchedAction::Block)];
+        assert!(effective(&on(&[]), &s, at(6, "00:00"), None).contains("roblox"));
+        assert!(effective(&on(&[]), &s, at(7, "23:59"), None).contains("roblox"));
+        assert!(!effective(&on(&[]), &s, at(1, "00:00"), None).contains("roblox"));
+        assert!(validate(&s[0]).is_ok());
+        assert!(validate(&sched("games", ALL, "24:00", "08:00", SchedAction::Block)).is_err(), "24:00 só vale como fim");
+    }
+
+    #[test]
+    fn devices_must_be_ip_addresses() {
+        let ok = for_devices(sched("social", ALL, "12:00", "13:00", SchedAction::Allow), &["192.168.0.20", "fe80::1"]);
+        assert!(validate(&ok).is_ok());
+        assert!(validate(&for_devices(ok, &["celular do joão"])).is_err());
+    }
+
+    #[test]
+    fn devices_named_in_rules_are_listed_once() {
+        let s = [
+            for_devices(sched("social", ALL, "12:00", "13:00", SchedAction::Allow), &["192.168.0.20", "192.168.0.157"]),
+            for_devices(sched("games", ALL, "12:00", "13:00", SchedAction::Allow), &["192.168.0.20"]),
+        ];
+        assert_eq!(devices(&s), vec!["192.168.0.157".to_string(), "192.168.0.20".to_string()]);
     }
 
     fn social_ids() -> BTreeSet<String> {

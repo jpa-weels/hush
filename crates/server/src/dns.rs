@@ -200,7 +200,8 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
     Metrics::inc(&state.metrics.total);
 
     let engine = state.engine.load();
-    let mut decision = engine.decide(&domain);
+    let client_ip = client.to_string();
+    let mut decision = engine.decide_for(&domain, Some(&client_ip));
     // The AI only acts where no rule or list decided: it confirms or undoes the
     // Automático, and blocks what a recording found.
     if matches!(decision.reason, Reason::None | Reason::Auto { .. } | Reason::AutoMarked { .. }) {
@@ -259,7 +260,7 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
                 let cname_hit = a.records.iter().find_map(|r| match &r.data {
                     RData::CNAME(c) => {
                         let target = domain_of(&c.0);
-                        (!released && engine.blocked_by_rules(&target)).then_some(target)
+                        (!released && engine.blocked_by_rules_for(&target, Some(&client_ip))).then_some(target)
                     }
                     _ => None,
                 });

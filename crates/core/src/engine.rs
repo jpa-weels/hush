@@ -52,6 +52,8 @@ pub struct EngineInput {
     pub auto: AutoConfig,
     /// (service name, domain) for every service turned on in Categorias.
     pub category_block: Vec<(String, String)>,
+    /// Devices (IP) with their own category list, replacing `category_block` for them.
+    pub category_by_client: Vec<(String, Vec<(String, String)>)>,
 }
 
 #[derive(Debug, Default)]
@@ -61,6 +63,7 @@ pub struct Engine {
     /// Domain -> index into `category_names`.
     category_block: DomainMap<usize>,
     category_names: Vec<String>,
+    category_client: HashMap<String, DomainMap<usize>>,
     list_allow: DomainMap<ListId>,
     list_block: DomainMap<ListId>,
     neighbors: HashMap<String, usize>,
@@ -80,15 +83,23 @@ impl Engine {
         for d in &input.manual_block {
             e.manual_block.insert(d, ());
         }
+        let name_index = |names: &mut Vec<String>, service: &String| match names.iter().position(|n| n == service) {
+            Some(i) => i,
+            None => {
+                names.push(service.clone());
+                names.len() - 1
+            }
+        };
         for (service, d) in &input.category_block {
-            let i = match e.category_names.iter().position(|n| n == service) {
-                Some(i) => i,
-                None => {
-                    e.category_names.push(service.clone());
-                    e.category_names.len() - 1
-                }
-            };
+            let i = name_index(&mut e.category_names, service);
             e.category_block.insert(d, i);
+        }
+        for (client, pairs) in &input.category_by_client {
+            let mut map = DomainMap::default();
+            for (service, d) in pairs {
+                map.insert(d, name_index(&mut e.category_names, service));
+            }
+            e.category_client.insert(client.clone(), map);
         }
         for (id, list) in &input.lists {
             for d in &list.allow {
@@ -106,7 +117,17 @@ impl Engine {
         e
     }
 
+    /// Decision for the whole network (no device).
     pub fn decide(&self, domain: &str) -> Decision {
+        self.decide_for(domain, None)
+    }
+
+    fn categories_for(&self, client: Option<&str>) -> &DomainMap<usize> {
+        client.and_then(|c| self.category_client.get(c)).unwrap_or(&self.category_block)
+    }
+
+    /// Decision for one device: categories may differ per device (Regras > Categorias).
+    pub fn decide_for(&self, domain: &str, client: Option<&str>) -> Decision {
         let d = |action, reason| Decision { action, reason };
         if self.manual_allow.lookup(domain).is_some() {
             return d(Action::Allow, Reason::ManualAllow);
@@ -114,7 +135,7 @@ impl Engine {
         if self.manual_block.lookup(domain).is_some() {
             return d(Action::Block, Reason::ManualBlock);
         }
-        if let Some(i) = self.category_block.lookup(domain) {
+        if let Some(i) = self.categories_for(client).lookup(domain) {
             return d(Action::Block, Reason::Category { service: self.category_names[i].clone() });
         }
         if let Some(list) = self.list_allow.lookup(domain) {
@@ -138,17 +159,21 @@ impl Engine {
 
     /// Blocked by manual rules or lists (ignores auto detection); used for CNAME checks.
     pub fn blocked_by_rules(&self, domain: &str) -> bool {
-        matches!(self.decide_rules(domain), Some(Action::Block))
+        self.blocked_by_rules_for(domain, None)
     }
 
-    fn decide_rules(&self, domain: &str) -> Option<Action> {
+    pub fn blocked_by_rules_for(&self, domain: &str, client: Option<&str>) -> bool {
+        matches!(self.decide_rules(domain, client), Some(Action::Block))
+    }
+
+    fn decide_rules(&self, domain: &str, client: Option<&str>) -> Option<Action> {
         if self.manual_allow.lookup(domain).is_some() {
             return Some(Action::Allow);
         }
         if self.manual_block.lookup(domain).is_some() {
             return Some(Action::Block);
         }
-        if self.category_block.lookup(domain).is_some() {
+        if self.categories_for(client).lookup(domain).is_some() {
             return Some(Action::Block);
         }
         if self.list_allow.lookup(domain).is_some() {
@@ -182,7 +207,24 @@ mod tests {
     }
 
     fn input() -> EngineInput {
-        EngineInput { lists: vec![], manual_block: vec![], manual_allow: vec![], auto: AutoConfig::default(), category_block: vec![] }
+        EngineInput { lists: vec![], manual_block: vec![], manual_allow: vec![], auto: AutoConfig::default(), category_block: vec![], category_by_client: vec![] }
+    }
+
+    #[test]
+    fn a_device_with_its_own_category_list_uses_it_instead_of_the_network_one() {
+        let mut i = input();
+        i.category_block.push(("Instagram".into(), "instagram.com".into()));
+        // The kid's phone: TikTok too. Jean's PC: nothing.
+        i.category_by_client.push(("192.168.0.20".into(), vec![("Instagram".into(), "instagram.com".into()), ("TikTok".into(), "tiktok.com".into())]));
+        i.category_by_client.push(("192.168.0.157".into(), vec![]));
+        let e = Engine::build(i);
+        assert_eq!(e.decide_for("tiktok.com", Some("192.168.0.20")).reason, Reason::Category { service: "TikTok".into() });
+        assert_eq!(e.decide_for("tiktok.com", Some("192.168.0.30")).reason, Reason::None, "outros aparelhos seguem a rede");
+        assert_eq!(e.decide_for("www.instagram.com", Some("192.168.0.30")).reason, Reason::Category { service: "Instagram".into() });
+        assert_eq!(e.decide_for("www.instagram.com", Some("192.168.0.157")).reason, Reason::None, "o PC do Jean está liberado");
+        assert_eq!(e.decide("www.instagram.com").reason, Reason::Category { service: "Instagram".into() }, "sem aparelho vale a rede");
+        assert!(e.blocked_by_rules_for("v16.tiktok.com", Some("192.168.0.20")));
+        assert!(!e.blocked_by_rules_for("v16.tiktok.com", Some("192.168.0.30")));
     }
 
     #[test]
