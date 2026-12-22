@@ -54,7 +54,9 @@ export function ClientsPage() {
         <button className="btn" onClick={prune} disabled={busy || !data?.length}>Limpar inativos</button>
       </PageHead>
       <ErrorNote error={error} />
-      <div className="table-wrap appear">
+      <ProfilesCard clients={data ?? []} />
+      <UsageCard clients={data ?? []} />
+      <div className="table-wrap appear" style={{ marginTop: 16 }}>
         {data && data.length === 0 ? <Empty title="Nenhum aparelho ainda">Eles aparecem assim que usarem este DNS.</Empty> : (
           <table>
             <thead><tr><th>IP</th><th>Nome</th><th /></tr></thead>
@@ -82,8 +84,6 @@ export function ClientsPage() {
           </table>
         )}
       </div>
-      <UsageCard clients={data ?? []} />
-      <ProfilesCard clients={data ?? []} />
     </>
   )
 }

@@ -11,12 +11,14 @@ import { Icons } from '../icons'
 
 /** Four columns balanced by number of services; a card missing here goes to the shortest column. */
 const COLUMNS = [['social'], ['shopping'], ['video', 'messages'], ['games', 'bets', 'adult']]
+/** Wide cards side by side above the columns. */
+const TOP = ['safesearch', 'bypass']
 
 function columns(cards: CategoryCard[]): CategoryCard[][] {
   const cols = COLUMNS.map((ids) => ids.map((id) => cards.find((c) => c.id === id)).filter((c): c is CategoryCard => !!c))
   const size = (col: CategoryCard[]) => col.reduce((n, c) => n + c.services.length + 2, 0)
   for (const c of cards) {
-    if (cols.some((col) => col.includes(c))) continue
+    if (TOP.includes(c.id) || cols.some((col) => col.includes(c))) continue
     cols.reduce((a, b) => (size(b) < size(a) ? b : a)).push(c)
   }
   return cols
@@ -90,71 +92,76 @@ export function CategoriesTab() {
   if (!cards.data) return null
   if (cards.data.length === 0) return <Empty title="Nenhuma categoria">O catálogo veio vazio.</Empty>
 
+  const card = (c: CategoryCard, delay: number, wide = false) => {
+    const on = c.services.filter((s) => s.enabled).length
+    const all = on === c.services.length
+    const anySched = c.schedules.length > 0 || c.services.some((s) => s.schedules.length > 0)
+    const nowOn = c.services.filter((s) => s.blocked_now).length
+    // Safe search does not block anything: its services are "ligados".
+    const word = c.services.every((s) => s.rewrite) ? 'ligados' : 'bloqueados'
+    // The card's window shows once, here; a service line appears only for its own window.
+    const free = c.services.filter((s) => !s.list && s.schedules.length === 0)
+    const rep = c.schedules.length > 0 ? free.find((s) => s.enabled) ?? free[0] : undefined
+    const repText = rep && nowText(rep, true)
+    const cardNow = rep && repText ? { blocked: rep.blocked_now, text: repText.replace('Bloqueado agora', 'Cartão bloqueado agora').replace('Liberado agora', 'Cartão liberado agora') } : null
+    return (
+      <section key={c.id} className={`card cat-card appear${wide ? ' cat-wide' : ''}`} style={{ '--d': `${delay}s` } as React.CSSProperties}>
+        <header className="cat-head">
+          <div>
+            <h2 className="section" style={{ margin: 0 }}>{c.name}</h2>
+            <p className="cat-about">
+              {c.about}{' '}
+              {anySched ? <strong>{nowOn} de {c.services.length} {word} agora</strong> : on > 0 ? <strong>{on} de {c.services.length} {word}</strong> : word === 'ligados' ? 'Nada ligado.' : 'Nada bloqueado.'}
+            </p>
+            {c.schedules.map((s, k) => <p key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(s, who)}</p>)}
+            {cardNow && <div className={`cat-now ${cardNow.blocked ? 'blocked' : 'allowed'}`}>{cardNow.text}</div>}
+          </div>
+          <div className="cat-tools">
+            <button type="button" className={`btn btn-sm btn-ghost cat-clock${c.schedules.length ? ' on' : ''}`} aria-label={`Horários de ${c.name}`} title="Horários do cartão"
+              onClick={() => setEditing({ target: c.id, title: c.name, schedules: c.schedules, blocked: all ? true : on === 0 ? false : null, card: true, safe: c.services.every((x) => x.rewrite) })}>{Icons.clock}</button>
+            <Switch tone="block" checked={all} onChange={() => set(c.services, !all, c.name)} label={`${all ? 'Liberar' : 'Bloquear'} todos de ${c.name}`} />
+          </div>
+        </header>
+        <ul className="cat-list">
+          {c.services.map((s) => {
+            const status = nowText(s, s.schedules.length > 0)
+            return (
+              <li key={s.id} className={s.blocked_now ? 'on' : undefined}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="cat-name">{s.name}</div>
+                  <div className="cat-domains" title={s.domains.join(', ')}>
+                    {s.list ? 'Lista com milhares de sites, atualizada sozinha. Aparece em Listas.' : s.rewrite ? `Troca ${s.domains.join(', ')} por ${s.rewrite}` : s.domains.join(', ')}
+                  </div>
+                  {status && <div className={`cat-now ${s.blocked_now ? 'blocked' : 'allowed'}`}>{Icons.clock}{status}</div>}
+                  {s.schedules.filter((x) => x.devices.length > 0).map((x, k) => <div key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(x, who)}</div>)}
+                </div>
+                <div className="cat-tools">
+                  {!s.list && (
+                    <button type="button" className={`btn btn-sm btn-ghost cat-clock${s.schedules.length ? ' on' : ''}`} aria-label={`Horários de ${s.name}`} title="Horários só deste serviço"
+                      onClick={() => setEditing({ target: s.id, title: s.name, schedules: s.schedules, blocked: s.enabled, card: false, safe: !!s.rewrite })}>{Icons.clock}</button>
+                  )}
+                  <Switch tone="block" checked={s.enabled} onChange={(v) => set([s], v, s.name)} label={`${s.rewrite ? 'Ligar' : 'Bloquear'} ${s.name}`} />
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+    )
+  }
+
   return (
     <>
       <p className="dim" style={{ margin: '0 0 16px', fontSize: 13.5 }}>
         Ligue um cartão para bloquear todos os serviços dele, ou ligue só os que quiser. No relógio você cria horários para liberar ou bloquear sozinho. Uma regra Liberar feita por você continua valendo.
       </p>
+      <div className="cat-top">
+        {TOP.map((id) => cards.data?.find((c) => c.id === id)).filter((c): c is CategoryCard => !!c).map((c, i) => card(c, 0.05 * i, true))}
+      </div>
       <div className="cat-grid">
         {columns(cards.data).map((col, ci) => (
           <div key={ci} className="cat-col">
-            {col.map((c, i) => {
-              const on = c.services.filter((s) => s.enabled).length
-              const all = on === c.services.length
-              const anySched = c.schedules.length > 0 || c.services.some((s) => s.schedules.length > 0)
-              const nowOn = c.services.filter((s) => s.blocked_now).length
-              // Safe search does not block anything: its services are "ligados".
-              const word = c.services.every((s) => s.rewrite) ? 'ligados' : 'bloqueados'
-              // The card's window shows once, here; a service line appears only for its own window.
-              const free = c.services.filter((s) => !s.list && s.schedules.length === 0)
-              const rep = c.schedules.length > 0 ? free.find((s) => s.enabled) ?? free[0] : undefined
-              const repText = rep && nowText(rep, true)
-              const cardNow = rep && repText ? { blocked: rep.blocked_now, text: repText.replace('Bloqueado agora', 'Cartão bloqueado agora').replace('Liberado agora', 'Cartão liberado agora') } : null
-              return (
-                <section key={c.id} className="card cat-card appear" style={{ '--d': `${0.05 * (ci + i)}s` } as React.CSSProperties}>
-                  <header className="cat-head">
-                    <div>
-                      <h2 className="section" style={{ margin: 0 }}>{c.name}</h2>
-                      <p className="cat-about">
-                        {c.about}{' '}
-                        {anySched ? <strong>{nowOn} de {c.services.length} {word} agora</strong> : on > 0 ? <strong>{on} de {c.services.length} {word}</strong> : word === 'ligados' ? 'Nada ligado.' : 'Nada bloqueado.'}
-                      </p>
-                      {c.schedules.map((s, k) => <p key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(s, who)}</p>)}
-                      {cardNow && <div className={`cat-now ${cardNow.blocked ? 'blocked' : 'allowed'}`}>{cardNow.text}</div>}
-                    </div>
-                    <div className="cat-tools">
-                      <button type="button" className={`btn btn-sm btn-ghost cat-clock${c.schedules.length ? ' on' : ''}`} aria-label={`Horários de ${c.name}`} title="Horários do cartão"
-                        onClick={() => setEditing({ target: c.id, title: c.name, schedules: c.schedules, blocked: all ? true : on === 0 ? false : null, card: true, safe: c.services.every((x) => x.rewrite) })}>{Icons.clock}</button>
-                      <Switch tone="block" checked={all} onChange={() => set(c.services, !all, c.name)} label={`${all ? 'Liberar' : 'Bloquear'} todos de ${c.name}`} />
-                    </div>
-                  </header>
-                  <ul className="cat-list">
-                    {c.services.map((s) => {
-                      const status = nowText(s, s.schedules.length > 0)
-                      return (
-                        <li key={s.id} className={s.blocked_now ? 'on' : undefined}>
-                          <div style={{ minWidth: 0 }}>
-                            <div className="cat-name">{s.name}</div>
-                            <div className="cat-domains" title={s.domains.join(', ')}>
-                              {s.list ? 'Lista com milhares de sites, atualizada sozinha. Aparece em Listas.' : s.rewrite ? `Troca ${s.domains.join(', ')} por ${s.rewrite}` : s.domains.join(', ')}
-                            </div>
-                            {status && <div className={`cat-now ${s.blocked_now ? 'blocked' : 'allowed'}`}>{Icons.clock}{status}</div>}
-                            {s.schedules.filter((x) => x.devices.length > 0).map((x, k) => <div key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(x, who)}</div>)}
-                          </div>
-                          <div className="cat-tools">
-                            {!s.list && (
-                              <button type="button" className={`btn btn-sm btn-ghost cat-clock${s.schedules.length ? ' on' : ''}`} aria-label={`Horários de ${s.name}`} title="Horários só deste serviço"
-                                onClick={() => setEditing({ target: s.id, title: s.name, schedules: s.schedules, blocked: s.enabled, card: false, safe: !!s.rewrite })}>{Icons.clock}</button>
-                            )}
-                            <Switch tone="block" checked={s.enabled} onChange={(v) => set([s], v, s.name)} label={`${s.rewrite ? 'Ligar' : 'Bloquear'} ${s.name}`} />
-                          </div>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </section>
-              )
-            })}
+            {col.map((c, i) => card(c, 0.05 * (ci + i + 1)))}
           </div>
         ))}
       </div>

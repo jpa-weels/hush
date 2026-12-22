@@ -38,7 +38,7 @@ export function ProfilesCard({ clients }: { clients: Client[] }) {
   const ips = [...new Set([...clients.map((c) => c.ip), ...rows.flatMap((g) => g.devices)])]
 
   return (
-    <section className="card stack appear" style={{ marginTop: 16 }}>
+    <section className="card stack appear">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
           <h2 className="section" style={{ margin: 0 }}>Perfis</h2>
