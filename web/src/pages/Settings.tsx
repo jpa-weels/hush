@@ -38,6 +38,16 @@ export function SettingsPage() {
     }
   }
 
+  const clearHistory = async () => {
+    if (!confirm('Apagar todo o histórico? Some tudo do Realtime, da Dashboard, do Automático e do Uso por aparelho. Não dá para desfazer.')) return
+    try {
+      await api('/history', { method: 'DELETE' })
+      toast('Histórico apagado')
+    } catch (e) {
+      setSaveError((e as Error).message)
+    }
+  }
+
   return (
     <>
       <PageHead title="Ajustes do" accent="servidor" lede="Ajustes do servidor. O padrão já serve para a maioria das casas.">
@@ -77,6 +87,12 @@ export function SettingsPage() {
               <input className="input num" style={{ width: 90 }} type="number" min={1} aria-label="Segundos depois" value={s.sites_window[1]} onChange={(e) => setS({ ...s, sites_window: [s.sites_window[0], num(e.target.value)] })} />
             </div>
             <span className="hint">Tudo o que o aparelho pediu nesse intervalo conta como parte do site.</span>
+          </div>
+          <div className="field">
+            <div>
+              <button type="button" className="btn btn-block" onClick={clearHistory}>{Icons.trash}Limpar histórico</button>
+            </div>
+            <span className="hint">Apaga as consultas guardadas e os números da Dashboard. Regras, listas e aparelhos continuam.</span>
           </div>
         </div>
         <div className="card stack">

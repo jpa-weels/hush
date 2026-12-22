@@ -69,6 +69,18 @@ pub struct RangeQ {
     range: Option<String>,
 }
 
+/// Apaga o histórico: as consultas linha a linha e o resumo por hora.
+pub async fn history_clear(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<StatusCode> {
+    api.app.log.flush().await;
+    api.app
+        .db
+        .call(|c| {
+            c.execute_batch("DELETE FROM query_log; DELETE FROM hourly;")
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn timeseries(_: AuthUser, State(api): State<Arc<ApiState>>, Query(q): Query<RangeQ>) -> ApiResult<Json<Value>> {
     let span = range_ms(q.range.as_deref());
     let bucket = if span <= DAY_MS { HOUR_MS } else { DAY_MS };

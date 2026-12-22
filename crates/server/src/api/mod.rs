@@ -155,6 +155,7 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/ai/verdicts", delete(ai_routes::ai_clear))
         .route("/api/pause", get(config_routes::pause_get).post(config_routes::pause_post).delete(config_routes::pause_delete))
         .route("/api/stats/summary", get(stats_routes::summary))
+        .route("/api/history", delete(stats_routes::history_clear))
         .route("/api/stats/timeseries", get(stats_routes::timeseries))
         .route("/api/stats/top", get(stats_routes::top))
         .route("/api/log", get(stats_routes::log))

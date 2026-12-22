@@ -123,3 +123,29 @@ async fn stats_require_login() {
     assert_eq!(a.call(Method::GET, "/api/stats/summary", None).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(a.call(Method::GET, "/api/log/live", None).await.0, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn clearing_history_empties_log_and_dashboard() {
+    let mut a = api().await;
+    a.login().await;
+    let t = now_ms() - 60_000;
+    push(&a, vec![ev("192.168.0.10", "x.com", t, true), ev("192.168.0.10", "y.com", t, false)]).await;
+    let (_, s, _) = a.call(Method::GET, "/api/stats/summary", None).await;
+    assert_eq!(s["total_today"], 2);
+
+    assert_eq!(a.call(Method::DELETE, "/api/history", None).await.0, StatusCode::NO_CONTENT);
+
+    let (_, s, _) = a.call(Method::GET, "/api/stats/summary", None).await;
+    assert_eq!(s["total_today"], 0);
+    assert_eq!(s["blocked_today"], 0);
+    let (_, log, _) = a.call(Method::GET, "/api/log?limit=100", None).await;
+    assert!(log.as_array().unwrap().is_empty());
+    let (_, top, _) = a.call(Method::GET, "/api/stats/top?kind=domains&range=24h&limit=5", None).await;
+    assert!(top.as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn clearing_history_requires_login() {
+    let a = api().await;
+    assert_eq!(a.call(Method::DELETE, "/api/history", None).await.0, StatusCode::UNAUTHORIZED);
+}
