@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { api, type AiInfo, type AutoNow, type AutoRow, type Settings } from '../api'
+import { api, type AiInfo, type AutoNow, type AutoRow, type Rule, type Settings } from '../api'
 import { AiSeal, DomainActions, Empty, ErrorNote, PageHead, Pager, Seg, toast, useLoad, usePager } from '../components/ui'
 import { fmtAgo, fmtNum } from '../format'
 import { navigate } from '../router'
+import { Icons } from '../icons'
 
 const NOW: Record<AutoNow, [string, string, string?]> = {
   manual_block: ['Bloqueado por você', 'tag-blocked'],
@@ -18,6 +19,19 @@ const NOW: Record<AutoNow, [string, string, string?]> = {
 }
 
 const BLOCKED: AutoNow[] = ['manual_block', 'category', 'list', 'ai_block', 'auto']
+type Show = 'all' | 'blocked' | 'allowed'
+
+/** Deletes the rule you made for this domain (the closest one: a rule also covers subdomains). */
+async function removeRule(r: AutoRow) {
+  const kind = r.now === 'manual_block' ? 'block' : 'allow'
+  const rules = await api<Rule[]>('/rules')
+  const rule = rules
+    .filter((x) => x.kind === kind && (r.domain === x.domain || r.domain.endsWith(`.${x.domain}`)))
+    .sort((a, b) => b.domain.length - a.domain.length)[0]
+  if (!rule) throw new Error('Essa regra já não existe')
+  await api(`/rules/${rule.id}`, { method: 'DELETE' })
+  return rule
+}
 
 function Situation({ r, aiOn }: { r: AutoRow; aiOn: boolean }) {
   if ((r.now === 'ai_block' || r.now === 'ai_allow') && r.ai) return <AiSeal block={r.now === 'ai_block'} reason={r.ai.reason} category={r.ai.category} />
@@ -71,7 +85,18 @@ export function AutoPage() {
   const rows = useLoad(() => api<AutoRow[]>('/auto'), [], 5000)
   const settings = useLoad(() => api<Settings>('/settings'))
   const ai = useLoad(() => api<AiInfo>('/ai'), [], 5000)
-  const pager = usePager(rows.data ?? [], 'auto')
+  const [show, setShow] = useState<Show>('all')
+  const shown = (rows.data ?? []).filter((r) => show === 'all' || (show === 'blocked') === BLOCKED.includes(r.now))
+  const pager = usePager(shown, 'auto')
+  const remove = async (r: AutoRow) => {
+    try {
+      const rule = await removeRule(r)
+      toast(rule.domain === r.domain ? `Regra de ${r.domain} excluída` : `Regra de ${rule.domain} excluída (valia para ${r.domain})`)
+      rows.reload()
+    } catch (e) {
+      toast((e as Error).message)
+    }
+  }
   const s = settings.data
   const aiOn = !!ai.data && ai.data.enabled && ai.data.key_set
 
@@ -108,8 +133,11 @@ export function AutoPage() {
           {ai.data && <AiStatus ai={ai.data} waiting={rows.data?.filter((r) => (r.now === 'auto' || r.now === 'auto_marked') && !r.ai).length ?? 0} onDone={() => { rows.reload(); ai.reload() }} />}
         </div>
       )}
+      <div className="row" style={{ marginBottom: 12 }}>
+        <Seg label="Mostrar" value={show} onChange={(v) => { setShow(v); pager.setPage(1) }} options={[['all', 'Todos'], ['blocked', 'Bloqueados'], ['allowed', 'Liberados']]} />
+      </div>
       <div className="table-wrap appear" style={{ '--d': '0.1s' } as React.CSSProperties}>
-        {rows.data && rows.data.length === 0 ? <Empty title="Nada detectado nos últimos 7 dias">Quando aparecer algo suspeito, ele entra aqui.</Empty> : (
+        {rows.data && rows.data.length > 0 && shown.length === 0 ? <Empty title={show === 'blocked' ? 'Nenhum bloqueado' : 'Nenhum liberado'}>Troque o filtro para ver os outros.</Empty> : rows.data && rows.data.length === 0 ? <Empty title="Nada detectado nos últimos 7 dias">Quando aparecer algo suspeito, ele entra aqui.</Empty> : (
           <table>
             <thead><tr><th>Domínio</th><th>Situação</th><th>Pontos</th><th>Consultas</th><th>Última vez</th><th /></tr></thead>
             <tbody>
@@ -125,11 +153,11 @@ export function AutoPage() {
                     <td className="num">{r.score || '·'}</td>
                     <td className="num dim">{fmtNum(r.count)}</td>
                     <td className="dim">{fmtAgo(r.last_ts)}</td>
-                    <td className="actions"><DomainActions domain={r.domain} blocked={blocked} onDone={(kind) => {
+                    <td className="actions"><div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}><DomainActions domain={r.domain} blocked={blocked} onDone={(kind) => {
                       // Shows the new situation at once; the reload confirms it.
                       rows.setData((rows.data ?? []).map((x) => (x.domain === r.domain ? { ...x, now: kind === 'block' ? 'manual_block' : 'manual_allow' } : x)))
                       rows.reload()
-                    }} /></td>
+                    }} />{(r.now === 'manual_block' || r.now === 'manual_allow') && <button type="button" className="btn btn-sm btn-ghost" title="Excluir a sua regra" aria-label={`Excluir a regra de ${r.domain}`} onClick={() => remove(r)}>{Icons.trash}</button>}</div></td>
                   </tr>
                 )
               })}
