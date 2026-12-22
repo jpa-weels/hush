@@ -277,3 +277,39 @@ async fn safe_search_answers_google_with_the_forced_safe_address() {
     let r = ask(&a, "192.168.0.20", "mail.google.com.").await;
     assert!(!r.answers.iter().any(|rec| matches!(rec.data, RData::CNAME(_))), "o Gmail não muda");
 }
+
+#[tokio::test]
+async fn usage_shows_each_service_a_device_used_with_minutes_and_blocked_tries() {
+    let a = logged().await;
+    let now = addns::categories::now_ms();
+    let rows: Vec<(i64, &str, &str, &str)> = vec![
+        (now - 10 * 60_000, "192.168.0.20", "i.instagram.com", "allow"),
+        (now - 10 * 60_000 + 5_000, "192.168.0.20", "scontent.cdninstagram.com", "allow"),
+        (now - 8 * 60_000, "192.168.0.20", "i.instagram.com", "block"),
+        (now - 2 * 60_000, "192.168.0.20", "www.instagram.com", "block"),
+        (now - 60_000, "192.168.0.20", "www.tiktok.com", "allow"),
+        (now - 60_000, "192.168.0.20", "example.com", "allow"),
+        (now - 60_000, "192.168.0.21", "www.instagram.com", "allow"),
+        (now - 9 * 86_400_000, "192.168.0.20", "www.instagram.com", "allow"),
+    ];
+    a.api.app.db.call(move |c| {
+        for (ts, client, domain, action) in &rows {
+            c.execute(
+                "INSERT INTO query_log (ts_ms, client, domain, qtype, action, reason, upstream, elapsed_us, cached) VALUES (?1, ?2, ?3, 1, ?4, '{\"kind\":\"none\"}', NULL, 1, 0)",
+                rusqlite::params![ts, client, domain, action],
+            )?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let (s, v, _) = a.call(Method::GET, "/api/usage?client=192.168.0.20&days=7", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let list = v["services"].as_array().unwrap();
+    assert_eq!(list[0]["service"], "instagram", "o mais usado primeiro");
+    assert_eq!((list[0]["queries"].clone(), list[0]["blocked"].clone(), list[0]["minutes"].clone()), (json!(4), json!(2), json!(3)));
+    assert_eq!(list[0]["card_name"], "Redes sociais");
+    assert!(list.iter().any(|x| x["service"] == "tiktok"));
+    assert_eq!(list.len(), 2, "example.com não é de nenhum serviço");
+}

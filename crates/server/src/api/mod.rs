@@ -144,6 +144,7 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/categories", get(category_routes::categories).put(category_routes::categories_put))
         .route("/api/categories/schedules", put(category_routes::schedules_put))
         .route("/api/groups", get(category_routes::groups).put(category_routes::groups_put))
+        .route("/api/usage", get(category_routes::usage))
         .route("/api/ai", get(ai_routes::ai_get).put(ai_routes::ai_put))
         .route("/api/ai/models", get(ai_routes::ai_models))
         .route("/api/ai/review", post(ai_routes::ai_review))

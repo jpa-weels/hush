@@ -200,3 +200,89 @@ pub async fn groups_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): 
     rebuild_engine(&api.app).await?;
     Ok(Json(out))
 }
+
+// ---- usage per device ----
+
+#[derive(Deserialize)]
+pub struct UsageQuery {
+    client: String,
+    /// 1 = today (since local midnight), otherwise the last N days.
+    #[serde(default = "one")]
+    days: u32,
+}
+
+fn one() -> u32 {
+    1
+}
+
+/// Which catalog service a domain belongs to (block services only, catalog order).
+fn service_of(domain: &str) -> Option<(&'static categories::Card, &'static categories::Service)> {
+    CATALOG.iter().find_map(|c| {
+        c.services
+            .iter()
+            .filter(|s| s.list.is_none() && s.rewrite.is_none())
+            .find(|s| s.domains.iter().any(|d| domain == *d || domain.ends_with(&format!(".{d}"))))
+            .map(|s| (c, s))
+    })
+}
+
+/// Per service a device used: queries, blocked tries, minutes with DNS activity, last time.
+pub async fn usage(_: AuthUser, State(api): State<Arc<ApiState>>, axum::extract::Query(q): axum::extract::Query<UsageQuery>) -> ApiResult<Json<Value>> {
+    let now = categories::now_ms();
+    let from = if q.days <= 1 {
+        let off = api.app.settings.load().tz_offset_min as i64 * 60_000;
+        let local = now + off;
+        local - local.rem_euclid(86_400_000) - off
+    } else {
+        now - q.days.min(90) as i64 * 86_400_000
+    };
+    let client = q.client.trim().to_string();
+    let c2 = client.clone();
+    let per_domain: Vec<(String, i64, i64, i64)> = api
+        .app
+        .db
+        .call(move |c| {
+            let mut st = c.prepare(
+                "SELECT domain, COUNT(*), SUM(action = 'block'), MAX(ts_ms) FROM query_log WHERE client = ?1 AND ts_ms >= ?2 GROUP BY domain",
+            )?;
+            let rows = st.query_map(rusqlite::params![c2, from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()
+        })
+        .await?;
+
+    // service id -> (card, service, queries, blocked, last, domains)
+    let mut by: Vec<(&categories::Card, &categories::Service, i64, i64, i64, Vec<String>)> = Vec::new();
+    for (domain, n, blocked, last) in per_domain {
+        let Some((card, svc)) = service_of(&domain) else { continue };
+        match by.iter_mut().find(|e| e.1.id == svc.id) {
+            Some(e) => {
+                e.2 += n;
+                e.3 += blocked;
+                e.4 = e.4.max(last);
+                e.5.push(domain);
+            }
+            None => by.push((card, svc, n, blocked, last, vec![domain])),
+        }
+    }
+    let mut out = Vec::new();
+    for (card, svc, n, blocked, last, domains) in by {
+        let c2 = client.clone();
+        let minutes: i64 = api
+            .app
+            .db
+            .call(move |c| {
+                let marks = vec!["?"; domains.len()].join(",");
+                let sql = format!("SELECT COUNT(DISTINCT ts_ms / 60000) FROM query_log WHERE client = ? AND ts_ms >= ? AND domain IN ({marks})");
+                let mut params: Vec<rusqlite::types::Value> = vec![c2.into(), from.into()];
+                params.extend(domains.into_iter().map(rusqlite::types::Value::from));
+                c.query_row(&sql, rusqlite::params_from_iter(params), |r| r.get(0))
+            })
+            .await?;
+        out.push(json!({
+            "card": card.id, "card_name": card.name, "service": svc.id, "name": svc.name,
+            "queries": n, "blocked": blocked, "minutes": minutes, "last_ts": last,
+        }));
+    }
+    out.sort_by(|a, b| (b["minutes"].as_i64(), b["queries"].as_i64()).cmp(&(a["minutes"].as_i64(), a["queries"].as_i64())));
+    Ok(Json(json!({ "from_ms": from, "services": out })))
+}

@@ -91,6 +91,7 @@ export interface AiVerdict { domain: string; block: boolean; category: AiCategor
 export interface Schedule { days: number[]; from: string; to: string; action: 'allow' | 'block'; devices: string[] }
 /** A named set of devices ("Crianças"); schedules name it as "group:<id>". */
 export interface Group { id: string; name: string; devices: string[] }
+export interface UsageRow { card: string; card_name: string; service: string; name: string; queries: number; blocked: number; minutes: number; last_ts: number }
 export interface CategoryService {
   id: string; name: string; domains: string[]; list: boolean
   /** Safe search: the hosts are answered as an alias of this name. */
