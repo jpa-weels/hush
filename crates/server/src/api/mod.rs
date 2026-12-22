@@ -1,6 +1,7 @@
 //! HTTP API and embedded web panel.
 
 pub mod ai_routes;
+pub mod backup_routes;
 pub mod category_routes;
 pub mod auth;
 pub mod config_routes;
@@ -145,6 +146,7 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/categories/schedules", put(category_routes::schedules_put))
         .route("/api/groups", get(category_routes::groups).put(category_routes::groups_put))
         .route("/api/usage", get(category_routes::usage))
+        .route("/api/backup", get(backup_routes::backup_get).post(backup_routes::backup_put))
         .route("/api/ai", get(ai_routes::ai_get).put(ai_routes::ai_put))
         .route("/api/ai/models", get(ai_routes::ai_models))
         .route("/api/ai/review", post(ai_routes::ai_review))

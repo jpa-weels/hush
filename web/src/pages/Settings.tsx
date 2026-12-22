@@ -93,6 +93,7 @@ export function SettingsPage() {
         </div>
         <AiCard />
         <PasswordCard />
+        <BackupCard />
       </div>
     </>
   )
@@ -241,5 +242,64 @@ function AiCard() {
       )}
       <div><button className="btn btn-solid" disabled={busy}>{Icons.check}Salvar IA</button></div>
     </form>
+  )
+}
+
+/** Configurações > Backup: download the whole setup as a file, or restore one. */
+function BackupCard() {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  const download = async () => {
+    setErr(null)
+    try {
+      const data = await api('/backup')
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `hush-configuracao-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      URL.revokeObjectURL(a.href)
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+  }
+
+  const restore = async (file: File | undefined) => {
+    if (!file) return
+    setErr(null)
+    let data: unknown
+    try {
+      data = JSON.parse(await file.text())
+    } catch {
+      return setErr('Esse arquivo não é uma configuração do Hush')
+    }
+    if (!confirm('Restaurar essa configuração? As regras, listas, DNS de saída, categorias, horários e perfis de agora serão trocados pelos do arquivo. A senha e a chave da OpenAI continuam as mesmas.')) return
+    setBusy(true)
+    try {
+      await api('/backup', { method: 'POST', body: data })
+      toast('Configuração restaurada')
+      setTimeout(() => window.location.reload(), 800)
+    } catch (e) {
+      setErr((e as Error).message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="card stack">
+      <h2 className="section">Backup</h2>
+      <p className="dim" style={{ margin: 0, fontSize: 13 }}>
+        Guarde toda a configuração num arquivo: regras, listas, DNS de saída, nomes dos aparelhos, categorias, horários, perfis e estes ajustes. Use para trocar de máquina ou voltar atrás. A senha e a chave da OpenAI não vão no arquivo.
+      </p>
+      <ErrorNote error={err} />
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn btn-solid" onClick={download}>Baixar configuração</button>
+        <label className={`btn${busy ? ' disabled' : ''}`}>
+          {busy ? 'Restaurando...' : 'Restaurar de um arquivo'}
+          <input type="file" accept="application/json,.json" hidden disabled={busy} onChange={(e) => { restore(e.target.files?.[0]); e.target.value = '' }} />
+        </label>
+      </div>
+    </div>
   )
 }
