@@ -230,7 +230,9 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
     };
 
     let resp = if decision.action == Action::Block {
-        blocked_response(req, settings.blocking_mode, &name, qtype)
+        // Firefox and iCloud Private Relay only stop skipping the network DNS on "does not exist".
+        let signal = matches!(decision.reason, Reason::Category { .. }) && crate::categories::is_signal(&domain);
+        blocked_response(req, if signal { BlockingMode::Nxdomain } else { settings.blocking_mode }, &name, qtype)
     } else {
         let answer = match state.cache.get(&name, qtype) {
             Some(a) => {

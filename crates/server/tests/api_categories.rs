@@ -30,7 +30,7 @@ async fn catalog_lists_the_cards_and_starts_all_off() {
     let (s, v, _) = a.call(Method::GET, "/api/categories", None).await;
     assert_eq!(s, StatusCode::OK);
     let ids: Vec<_> = v.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
-    assert_eq!(ids, ["social", "messages", "video", "shopping", "bets", "games", "adult"]);
+    assert_eq!(ids, ["social", "messages", "video", "shopping", "bets", "games", "adult", "bypass"]);
     let tiktok = service(&v, "tiktok");
     assert_eq!(tiktok["name"], "TikTok");
     assert!(tiktok["domains"].as_array().unwrap().contains(&json!("tiktok.com")));
@@ -177,4 +177,29 @@ async fn everyone_blocked_except_one_device() {
     a.call(Method::PUT, "/api/categories/schedules", Some(pc)).await;
     assert!(!blocked_for(&a, "192.168.0.157", "www.youtube.com.").await);
     assert!(blocked_for(&a, "192.168.0.30", "www.youtube.com.").await);
+}
+
+/// Raw DNS answer for `name` asked by `client`.
+async fn ask(a: &Api, client: &str, name: &str) -> hickory_proto::op::Message {
+    use hickory_proto::op::{Message, MessageType, OpCode, Query};
+    use hickory_proto::rr::{Name, RecordType};
+    let mut m = Message::new(9, MessageType::Query, OpCode::Query);
+    m.metadata.recursion_desired = true;
+    m.add_query(Query::query(Name::from_ascii(name).unwrap(), RecordType::A));
+    addns::dns::handle(&a.api.app, client.parse().unwrap(), &m).await
+}
+
+#[tokio::test]
+async fn bypass_card_answers_does_not_exist_to_the_signals_firefox_and_iphone_look_for() {
+    use hickory_proto::op::ResponseCode;
+    let a = logged().await;
+    a.call(Method::PUT, "/api/categories", Some(json!({"services": ["doh", "private-relay", "vpn"], "enabled": true}))).await;
+    for signal in ["use-application-dns.net.", "mask.icloud.com.", "mask-h2.icloud.com."] {
+        assert_eq!(ask(&a, "192.168.0.20", signal).await.metadata.response_code, ResponseCode::NXDomain, "{signal}");
+    }
+    assert!(blocked_for(&a, "192.168.0.20", "dns.google.").await);
+    assert!(blocked_for(&a, "192.168.0.20", "chrome.cloudflare-dns.com.").await);
+    assert!(blocked_for(&a, "192.168.0.20", "api.nordvpn.com.").await);
+    // iCloud itself keeps working: only the relay is cut.
+    assert!(!blocked_for(&a, "192.168.0.20", "www.icloud.com.").await);
 }

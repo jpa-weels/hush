@@ -123,7 +123,35 @@ pub const CATALOG: &[Card] = &[
             Service { id: "nsfw-list", name: "Lista NSFW (milhares de sites)", domains: &[], list: Some(NSFW_LIST) },
         ],
     },
+    Card {
+        id: "bypass",
+        name: "Burlar o bloqueio",
+        about: "DNS por fora, Retransmissão Privada e VPNs. Uma VPN já instalada que conecta direto por IP o DNS não consegue barrar.",
+        services: &[
+            s("doh", "DNS seguro (navegadores e Android)", &[
+                "use-application-dns.net", "dns.google", "dns.google.com", "cloudflare-dns.com", "one.one.one.one", "quad9.net",
+                "adguard-dns.com", "dns.adguard.com", "nextdns.io", "doh.opendns.com", "doh.cleanbrowsing.org", "dns.mullvad.net",
+                "doh.dns.sb", "dns.controld.com", "freedns.controld.com",
+            ]),
+            s("private-relay", "Retransmissão Privada do iCloud", &["mask.icloud.com", "mask-h2.icloud.com"]),
+            s("vpn", "Apps de VPN e Tor", &[
+                "nordvpn.com", "expressvpn.com", "surfshark.com", "protonvpn.com", "windscribe.com", "tunnelbear.com",
+                "hotspotshield.com", "psiphon.ca", "cloudflareclient.com", "cyberghostvpn.com", "privateinternetaccess.com",
+                "ipvanish.com", "hide.me", "urban-vpn.com", "torproject.org",
+            ]),
+        ],
+    },
 ];
+
+/// Domains that browsers and phones query to decide whether to skip the
+/// network DNS. Blocked, they must answer "does not exist" (NXDOMAIN), not
+/// 0.0.0.0: Firefox (use-application-dns.net) and iCloud Private Relay
+/// (mask.icloud.com) only back off on a negative answer.
+pub const SIGNALS: &[&str] = &["use-application-dns.net", "mask.icloud.com", "mask-h2.icloud.com"];
+
+pub fn is_signal(domain: &str) -> bool {
+    SIGNALS.iter().any(|s| domain == *s || domain.ends_with(&format!(".{s}")))
+}
 
 pub fn find(id: &str) -> Option<&'static Service> {
     CATALOG.iter().flat_map(|c| c.services).find(|s| s.id == id)
