@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::auth::AuthUser;
 use super::{ApiError, ApiResult, ApiState};
-use crate::categories::{self, Schedule, CATALOG};
+use crate::categories::{self, Group, Schedule, CATALOG, GROUP_PREFIX};
 use crate::state::AppState;
 use crate::updater::{rebuild_engine, update_list};
 
@@ -95,6 +95,7 @@ pub struct SchedulesPut {
 
 /// Replaces every window of one card or service.
 pub async fn schedules_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<SchedulesPut>) -> ApiResult<StatusCode> {
+    let groups = categories::groups(&api.app).await?;
     let mut new = Vec::new();
     for s in b.schedules {
         let mut days = s.days;
@@ -104,7 +105,7 @@ pub async fn schedules_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b
         devices.sort();
         devices.dedup();
         let s = Schedule { target: b.target.clone(), days, from: s.from.trim().to_string(), to: s.to.trim().to_string(), action: s.action, devices };
-        categories::validate(&s).map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))?;
+        categories::validate_with(&s, &groups).map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))?;
         new.push(s);
     }
     if new.is_empty() && !CATALOG.iter().any(|c| c.id == b.target) && categories::find(&b.target).is_none() {
@@ -139,4 +140,63 @@ async fn toggle_list(state: &Arc<AppState>, name: &str, url: &str, enabled: bool
         });
     }
     Ok(())
+}
+
+// ---- profiles (device groups) ----
+
+pub async fn groups(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<Group>>> {
+    Ok(Json(categories::groups(&api.app).await?))
+}
+
+#[derive(Deserialize)]
+pub struct GroupIn {
+    #[serde(default)]
+    id: Option<String>,
+    name: String,
+    devices: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct GroupsPut {
+    groups: Vec<GroupIn>,
+}
+
+/// Replaces every profile. A rule that named a deleted profile loses it, and
+/// goes away when it named nothing else.
+pub async fn groups_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<GroupsPut>) -> ApiResult<Json<Vec<Group>>> {
+    let bad = |m: &str| ApiError::new(StatusCode::BAD_REQUEST, m);
+    let mut out: Vec<Group> = Vec::new();
+    let stamp = categories::now_ms();
+    for (i, g) in b.groups.into_iter().enumerate() {
+        let name = g.name.trim().to_string();
+        if name.is_empty() {
+            return Err(bad("Dê um nome para o perfil"));
+        }
+        if out.iter().any(|o| o.name.to_lowercase() == name.to_lowercase()) {
+            return Err(bad("Já existe um perfil com esse nome"));
+        }
+        let mut devices: Vec<String> = g.devices.iter().map(|d| d.trim().to_string()).collect();
+        if devices.iter().any(|d| d.parse::<std::net::IpAddr>().is_err()) {
+            return Err(bad("Aparelho inválido"));
+        }
+        devices.sort();
+        devices.dedup();
+        let id = g.id.filter(|id| !id.trim().is_empty()).unwrap_or_else(|| format!("p{stamp}{i}"));
+        out.push(Group { id, name, devices });
+    }
+    api.app.db.setting_set("groups", &out).await?;
+
+    let schedules: Vec<Schedule> = categories::schedules(&api.app)
+        .await?
+        .into_iter()
+        .filter_map(|mut s| {
+            let named = !s.devices.is_empty();
+            s.devices.retain(|d| d.strip_prefix(GROUP_PREFIX).is_none_or(|id| out.iter().any(|g| g.id == id)));
+            // A rule that only named deleted profiles now names nothing: drop it, or it would apply to everyone.
+            (!(named && s.devices.is_empty())).then_some(s)
+        })
+        .collect();
+    api.app.db.setting_set("schedules", &schedules).await?;
+    rebuild_engine(&api.app).await?;
+    Ok(Json(out))
 }

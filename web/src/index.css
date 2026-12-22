@@ -107,6 +107,10 @@ button, input, select { font: inherit; color: inherit; }
 .device-menu label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; }
 .device-menu label .dim { margin-left: auto; font-size: 11.5px; }
 .device-menu .hint { margin: 4px 0 0; font-size: 11.5px; color: var(--faint); }
+.profile-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 9px; }
+.profile-devices { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.profile-devices button { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: none; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.profile-devices button[aria-pressed="true"] { background: rgba(231, 102, 36, 0.16); border-color: rgba(231, 102, 36, 0.6); color: var(--text); }
 .visit-card {
   display: flex; align-items: center; gap: 11px; padding: 10px 14px; border-radius: 9px; cursor: pointer; text-align: left;
   font: inherit; font-size: 13.5px; color: var(--muted); background: var(--surface); border: 1px solid var(--border);

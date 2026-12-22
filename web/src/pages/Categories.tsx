@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react'
-import { api, type CategoryCard, type CategoryService, type Client, type Schedule } from '../api'
+import { api, type CategoryCard, type CategoryService, type Client, type Group, type Schedule } from '../api'
 import { Empty, ErrorNote, Seg, Switch, toast, useLoad } from '../components/ui'
 import { clientLabel, useClients } from '../hooks'
+
+/** Who a schedule names: a profile ("group:<id>") or a device IP. */
+type Who = { clients: Client[]; groups: Group[] }
+const whoLabel = (entry: string, who: Who) =>
+  entry.startsWith('group:') ? `perfil ${who.groups.find((g) => `group:${g.id}` === entry)?.name ?? '(apagado)'}` : clientLabel(entry, who.clients)
 import { Icons } from '../icons'
 
 /** Four columns balanced by number of services; a card missing here goes to the shortest column. */
@@ -27,14 +32,14 @@ const today = () => ((new Date().getDay() + 6) % 7) + 1
 
 const WHOLE_DAY = (s: Schedule) => s.from === '00:00' && s.to === '24:00'
 
-function devicesText(devices: string[], clients: Client[]): string {
+function devicesText(devices: string[], who: Who): string {
   if (devices.length === 0) return ''
-  return ` · só ${devices.map((d) => clientLabel(d, clients)).join(', ')}`
+  return ` · só ${devices.map((d) => whoLabel(d, who)).join(', ')}`
 }
 
-function scheduleText(s: Schedule, clients: Client[]): string {
+function scheduleText(s: Schedule, who: Who): string {
   const when = WHOLE_DAY(s) ? 'o dia todo' : `${s.from}–${s.to}`
-  return `${s.action === 'allow' ? 'Libera' : 'Bloqueia'} ${when}, ${daysText(s.days)}${devicesText(s.devices, clients)}`
+  return `${s.action === 'allow' ? 'Libera' : 'Bloqueia'} ${when}, ${daysText(s.days)}${devicesText(s.devices, who)}`
 }
 
 function daysText(days: number[]): string {
@@ -63,6 +68,8 @@ export function CategoriesTab() {
   const cards = useLoad(() => api<CategoryCard[]>('/categories'), [], 30000)
   const [editing, setEditing] = useState<Editing | null>(null)
   const clients = useClients()
+  const groups = useLoad(() => api<Group[]>('/groups')).data ?? []
+  const who: Who = { clients, groups }
 
   const set = async (services: CategoryService[], enabled: boolean, what: string) => {
     const ids = new Set(services.map((s) => s.id))
@@ -109,7 +116,7 @@ export function CategoriesTab() {
                         {c.about}{' '}
                         {anySched ? <strong>{nowOn} de {c.services.length} bloqueados agora</strong> : on > 0 ? <strong>{on} de {c.services.length} bloqueados</strong> : 'Nada bloqueado.'}
                       </p>
-                      {c.schedules.map((s, k) => <p key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(s, clients)}</p>)}
+                      {c.schedules.map((s, k) => <p key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(s, who)}</p>)}
                       {cardNow && <div className={`cat-now ${cardNow.blocked ? 'blocked' : 'allowed'}`}>{cardNow.text}</div>}
                     </div>
                     <div className="cat-tools">
@@ -129,7 +136,7 @@ export function CategoriesTab() {
                               {s.list ? 'Lista com milhares de sites, atualizada sozinha. Aparece em Listas.' : s.domains.join(', ')}
                             </div>
                             {status && <div className={`cat-now ${s.blocked_now ? 'blocked' : 'allowed'}`}>{Icons.clock}{status}</div>}
-                            {s.schedules.filter((x) => x.devices.length > 0).map((x, k) => <div key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(x, clients)}</div>)}
+                            {s.schedules.filter((x) => x.devices.length > 0).map((x, k) => <div key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(x, who)}</div>)}
                           </div>
                           <div className="cat-tools">
                             {!s.list && (
@@ -148,12 +155,12 @@ export function CategoriesTab() {
           </div>
         ))}
       </div>
-      {editing && <ScheduleEditor editing={editing} clients={clients} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); cards.reload() }} />}
+      {editing && <ScheduleEditor editing={editing} who={who} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); cards.reload() }} />}
     </>
   )
 }
 
-function ScheduleEditor({ editing, clients, onClose, onSaved }: { editing: Editing; clients: Client[]; onClose: () => void; onSaved: () => void }) {
+function ScheduleEditor({ editing, who, onClose, onSaved }: { editing: Editing; who: Who; onClose: () => void; onSaved: () => void }) {
   const [rows, setRows] = useState<Schedule[]>(editing.schedules.map((s) => ({ ...s, days: [...s.days], devices: [...(s.devices ?? [])] })))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -220,7 +227,7 @@ function ScheduleEditor({ editing, clients, onClose, onSaved }: { editing: Editi
                   </>
                 )}
               </div>
-              <DevicePicker value={r.devices} clients={clients} onChange={(devices) => change(i, { devices })} />
+              <DevicePicker value={r.devices} who={who} onChange={(devices) => change(i, { devices })} />
               <button type="button" className="btn btn-sm btn-ghost sched-del" aria-label="Remover horário" onClick={() => setRows(rows.filter((_, k) => k !== i))}>{Icons.trash}</button>
             </div>
           ))}
@@ -237,11 +244,12 @@ function ScheduleEditor({ editing, clients, onClose, onSaved }: { editing: Editi
 }
 
 /** "Todos os aparelhos" or a chosen few, from the Aparelhos list. */
-function DevicePicker({ value, clients, onChange }: { value: string[]; clients: Client[]; onChange: (v: string[]) => void }) {
+function DevicePicker({ value, who, onChange }: { value: string[]; who: Who; onChange: (v: string[]) => void }) {
   const [open, setOpen] = useState(false)
+  const clients = who.clients
   // A device chosen before may have left the Aparelhos list: keep showing it.
-  const ips = [...new Set([...clients.map((c) => c.ip), ...value])]
-  const label = value.length === 0 ? 'Todos os aparelhos' : value.length === 1 ? clientLabel(value[0], clients) : `${value.length} aparelhos`
+  const ips = [...new Set([...clients.map((c) => c.ip), ...value.filter((v) => !v.startsWith('group:'))])]
+  const label = value.length === 0 ? 'Todos os aparelhos' : value.length === 1 ? whoLabel(value[0], who) : `${value.length} escolhidos`
   const toggle = (ip: string) => onChange(value.includes(ip) ? value.filter((x) => x !== ip) : [...value, ip])
   return (
     <div className="device-picker">
@@ -249,6 +257,12 @@ function DevicePicker({ value, clients, onChange }: { value: string[]; clients: 
       {open && (
         <div className="device-menu" role="group" aria-label="Aparelhos">
           <label><input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} />Todos os aparelhos</label>
+          {who.groups.map((g) => (
+            <label key={g.id}>
+              <input type="checkbox" checked={value.includes(`group:${g.id}`)} onChange={() => toggle(`group:${g.id}`)} />
+              <span>Perfil {g.name}</span><span className="dim">{g.devices.length} aparelho{g.devices.length === 1 ? '' : 's'}</span>
+            </label>
+          ))}
           {ips.map((ip) => (
             <label key={ip}>
               <input type="checkbox" checked={value.includes(ip)} onChange={() => toggle(ip)} />
@@ -256,7 +270,7 @@ function DevicePicker({ value, clients, onChange }: { value: string[]; clients: 
             </label>
           ))}
           {ips.length === 0 && <p className="dim">Nenhum aparelho usou o DNS ainda.</p>}
-          <p className="hint">O aparelho é reconhecido pelo IP. Fixe o IP dele no roteador para a regra não mudar de aparelho.</p>
+          <p className="hint">O aparelho é reconhecido pelo IP. Fixe o IP dele no roteador para a regra não mudar de aparelho. Perfis são criados na página Aparelhos.</p>
           <button type="button" className="btn btn-sm" style={{ alignSelf: 'flex-end' }} onClick={() => setOpen(false)}>{Icons.check}Pronto</button>
         </div>
       )}

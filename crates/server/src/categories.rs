@@ -197,6 +197,44 @@ pub enum SchedAction {
     Block,
 }
 
+/// A named set of devices ("Crianças"). Rules name it as "group:<id>".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    pub devices: Vec<String>,
+}
+
+pub const GROUP_PREFIX: &str = "group:";
+
+/// Replaces profile references by the devices in them. A rule that named
+/// devices but ends up with none (empty or deleted profile) is dropped: it
+/// must never turn into a rule for everyone.
+pub fn expand(schedules: &[Schedule], groups: &[Group]) -> Vec<Schedule> {
+    schedules
+        .iter()
+        .filter_map(|s| {
+            if s.devices.is_empty() {
+                return Some(s.clone());
+            }
+            let mut ips: Vec<String> = Vec::new();
+            for d in &s.devices {
+                match d.strip_prefix(GROUP_PREFIX) {
+                    Some(id) => ips.extend(groups.iter().filter(|g| g.id == id).flat_map(|g| g.devices.iter().cloned())),
+                    None => ips.push(d.clone()),
+                }
+            }
+            ips.sort();
+            ips.dedup();
+            (!ips.is_empty()).then(|| Schedule { devices: ips, ..s.clone() })
+        })
+        .collect()
+}
+
+pub async fn groups(state: &AppState) -> anyhow::Result<Vec<Group>> {
+    Ok(state.db.setting_get::<Vec<Group>>("groups").await?.unwrap_or_default())
+}
+
 /// Local day of week (1 = Monday) and minute of the day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Moment {
@@ -236,7 +274,7 @@ fn card_of(service: &str) -> Option<&'static Card> {
     CATALOG.iter().find(|c| c.services.iter().any(|s| s.id == service))
 }
 
-pub fn validate(s: &Schedule) -> Result<(), &'static str> {
+pub fn validate_with(s: &Schedule, groups: &[Group]) -> Result<(), &'static str> {
     let card = CATALOG.iter().any(|c| c.id == s.target);
     match find(&s.target) {
         Some(svc) if svc.list.is_some() => return Err("A lista NSFW não tem horário: ela segue o botão"),
@@ -256,8 +294,13 @@ pub fn validate(s: &Schedule) -> Result<(), &'static str> {
     if from == to {
         return Err("O início e o fim não podem ser iguais");
     }
-    if s.devices.iter().any(|d| d.parse::<std::net::IpAddr>().is_err()) {
-        return Err("Aparelho inválido");
+    for d in &s.devices {
+        match d.strip_prefix(GROUP_PREFIX) {
+            Some(id) if !groups.iter().any(|g| g.id == id) => return Err("Esse perfil não existe mais"),
+            Some(_) => {}
+            None if d.parse::<std::net::IpAddr>().is_err() => return Err("Aparelho inválido"),
+            None => {}
+        }
     }
     Ok(())
 }
@@ -364,7 +407,8 @@ pub struct BlockedNow {
 }
 
 pub async fn blocked_now(state: &AppState) -> anyhow::Result<BlockedNow> {
-    let (on, schedules, m) = (enabled(state).await?, schedules(state).await?, now_moment(state));
+    let (on, m) = (enabled(state).await?, now_moment(state));
+    let schedules = expand(&schedules(state).await?, &groups(state).await?);
     Ok(BlockedNow {
         network: effective(&on, &schedules, m, None),
         devices: devices(&schedules).into_iter().map(|ip| { let set = effective(&on, &schedules, m, Some(&ip)); (ip, set) }).collect(),
@@ -473,13 +517,13 @@ mod tests {
     #[test]
     fn invalid_schedules_are_refused() {
         let ok = sched("social", WEEKDAYS, "12:00", "13:30", SchedAction::Allow);
-        assert!(validate(&ok).is_ok());
-        assert!(validate(&Schedule { from: "12:00".into(), to: "12:00".into(), ..ok.clone() }).is_err());
-        assert!(validate(&Schedule { from: "25:00".into(), ..ok.clone() }).is_err());
-        assert!(validate(&Schedule { days: vec![], ..ok.clone() }).is_err());
-        assert!(validate(&Schedule { days: vec![8], ..ok.clone() }).is_err());
-        assert!(validate(&Schedule { target: "orkut".into(), ..ok.clone() }).is_err());
-        assert!(validate(&Schedule { target: "nsfw-list".into(), ..ok }).is_err(), "a lista não tem horário");
+        assert!(validate_with(&ok, &[]).is_ok());
+        assert!(validate_with(&Schedule { from: "12:00".into(), to: "12:00".into(), ..ok.clone() }, &[]).is_err());
+        assert!(validate_with(&Schedule { from: "25:00".into(), ..ok.clone() }, &[]).is_err());
+        assert!(validate_with(&Schedule { days: vec![], ..ok.clone() }, &[]).is_err());
+        assert!(validate_with(&Schedule { days: vec![8], ..ok.clone() }, &[]).is_err());
+        assert!(validate_with(&Schedule { target: "orkut".into(), ..ok.clone() }, &[]).is_err());
+        assert!(validate_with(&Schedule { target: "nsfw-list".into(), ..ok }, &[]).is_err(), "a lista não tem horário");
     }
 
     fn for_devices(mut s: Schedule, devices: &[&str]) -> Schedule {
@@ -523,15 +567,15 @@ mod tests {
         assert!(effective(&on(&[]), &s, at(6, "00:00"), None).contains("roblox"));
         assert!(effective(&on(&[]), &s, at(7, "23:59"), None).contains("roblox"));
         assert!(!effective(&on(&[]), &s, at(1, "00:00"), None).contains("roblox"));
-        assert!(validate(&s[0]).is_ok());
-        assert!(validate(&sched("games", ALL, "24:00", "08:00", SchedAction::Block)).is_err(), "24:00 só vale como fim");
+        assert!(validate_with(&s[0], &[]).is_ok());
+        assert!(validate_with(&sched("games", ALL, "24:00", "08:00", SchedAction::Block), &[]).is_err(), "24:00 só vale como fim");
     }
 
     #[test]
     fn devices_must_be_ip_addresses() {
         let ok = for_devices(sched("social", ALL, "12:00", "13:00", SchedAction::Allow), &["192.168.0.20", "fe80::1"]);
-        assert!(validate(&ok).is_ok());
-        assert!(validate(&for_devices(ok, &["celular do joão"])).is_err());
+        assert!(validate_with(&ok, &[]).is_ok());
+        assert!(validate_with(&for_devices(ok, &["celular do joão"]), &[]).is_err());
     }
 
     #[test]
@@ -541,6 +585,33 @@ mod tests {
             for_devices(sched("games", ALL, "12:00", "13:00", SchedAction::Allow), &["192.168.0.20"]),
         ];
         assert_eq!(devices(&s), vec!["192.168.0.157".to_string(), "192.168.0.20".to_string()]);
+    }
+
+    fn kids() -> Vec<Group> {
+        vec![Group { id: "kids".into(), name: "Crianças".into(), devices: vec!["192.168.0.20".into(), "192.168.0.21".into()] }]
+    }
+
+    #[test]
+    fn a_profile_in_a_rule_means_every_device_in_it() {
+        let s = expand(&[for_devices(sched("social", ALL, "00:00", "24:00", SchedAction::Block), &["group:kids"])], &kids());
+        assert!(effective(&on(&[]), &s, at(2, "10:00"), Some("192.168.0.21")).contains("instagram"));
+        assert!(!effective(&on(&[]), &s, at(2, "10:00"), PC).contains("instagram"));
+        assert_eq!(devices(&s), vec!["192.168.0.20".to_string(), "192.168.0.21".to_string()]);
+    }
+
+    #[test]
+    fn a_rule_whose_profile_is_empty_applies_to_nobody() {
+        let empty = vec![Group { id: "kids".into(), name: "Crianças".into(), devices: vec![] }];
+        let s = expand(&[for_devices(sched("social", ALL, "00:00", "24:00", SchedAction::Block), &["group:kids"])], &empty);
+        assert!(!effective(&on(&[]), &s, at(2, "10:00"), None).contains("instagram"), "nunca vira regra para todos");
+        assert!(!effective(&on(&[]), &s, at(2, "10:00"), OTHER).contains("instagram"));
+    }
+
+    #[test]
+    fn rules_may_name_only_existing_profiles() {
+        let r = for_devices(sched("social", ALL, "12:00", "13:00", SchedAction::Allow), &["group:kids"]);
+        assert!(validate_with(&r, &kids()).is_ok());
+        assert!(validate_with(&r, &[]).is_err());
     }
 
     fn social_ids() -> BTreeSet<String> {

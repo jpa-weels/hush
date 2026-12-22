@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, type Client } from '../api'
 import { Empty, ErrorNote, PageHead, toast, useLoad } from '../components/ui'
 import { navigate } from '../router'
+import { ProfilesCard } from './Profiles'
 
 export function ClientsPage() {
   const { data, error, reload } = useLoad(() => api<Client[]>('/clients'))
@@ -80,6 +81,7 @@ export function ClientsPage() {
           </table>
         )}
       </div>
+      <ProfilesCard clients={data ?? []} />
     </>
   )
 }

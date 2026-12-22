@@ -203,3 +203,41 @@ async fn bypass_card_answers_does_not_exist_to_the_signals_firefox_and_iphone_lo
     // iCloud itself keeps working: only the relay is cut.
     assert!(!blocked_for(&a, "192.168.0.20", "www.icloud.com.").await);
 }
+
+#[tokio::test]
+async fn a_profile_carries_its_rules_to_every_device_in_it() {
+    let a = logged().await;
+    let (s, v, _) = a.call(Method::PUT, "/api/groups", Some(json!({"groups": [{"name": "Crianças", "devices": ["192.168.0.20"]}]}))).await;
+    assert_eq!(s, StatusCode::OK);
+    let id = v[0]["id"].as_str().unwrap().to_string();
+    let rule = json!({"target": "social", "schedules": [{"days": [1, 2, 3, 4, 5, 6, 7], "from": "00:00", "to": "24:00", "action": "block", "devices": [format!("group:{id}")]}]});
+    let (s, _, _) = a.call(Method::PUT, "/api/categories/schedules", Some(rule)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(blocked_for(&a, "192.168.0.20", "www.instagram.com.").await);
+    assert!(!blocked_for(&a, "192.168.0.21", "www.instagram.com.").await);
+
+    // A new phone joins the profile: the rule follows.
+    a.call(Method::PUT, "/api/groups", Some(json!({"groups": [{"id": id, "name": "Crianças", "devices": ["192.168.0.20", "192.168.0.21"]}]}))).await;
+    assert!(blocked_for(&a, "192.168.0.21", "www.instagram.com.").await);
+    let (_, v, _) = a.call(Method::GET, "/api/groups", None).await;
+    assert_eq!(v[0]["devices"], json!(["192.168.0.20", "192.168.0.21"]));
+
+    // Deleting the profile deletes the rules that only named it.
+    a.call(Method::PUT, "/api/groups", Some(json!({"groups": []}))).await;
+    assert!(!blocked_for(&a, "192.168.0.20", "www.instagram.com.").await);
+    let (_, v, _) = a.call(Method::GET, "/api/categories", None).await;
+    assert_eq!(card(&v, "social")["schedules"], json!([]));
+}
+
+#[tokio::test]
+async fn profiles_need_a_unique_name_and_real_devices() {
+    let a = logged().await;
+    for body in [
+        json!({"groups": [{"name": " ", "devices": []}]}),
+        json!({"groups": [{"name": "Casa", "devices": []}, {"name": "casa", "devices": []}]}),
+        json!({"groups": [{"name": "Casa", "devices": ["celular"]}]}),
+    ] {
+        let (s, _, _) = a.call(Method::PUT, "/api/groups", Some(body.clone())).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{body}");
+    }
+}
