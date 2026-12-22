@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { api, addRule, type Rule } from '../api'
-import { Empty, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
+import { Empty, ErrorNote, PageHead, Pager, Seg, toast, useLoad, usePager } from '../components/ui'
 import { fmtDateTime } from '../format'
 import { CategoriesTab } from './Categories'
 import { Icons } from '../icons'
@@ -35,6 +35,7 @@ export function RulesPage() {
     }
   }
   const rows = (data ?? []).filter((r) => filter === 'all' || r.kind === filter)
+  const pager = usePager(rows, 'rules')
 
   return (
     <>
@@ -59,7 +60,7 @@ export function RulesPage() {
           <table>
             <thead><tr><th>Domínio</th><th>Regra</th><th>Criada</th><th /></tr></thead>
             <tbody>
-              {rows.map((r) => (
+              {pager.slice.map((r) => (
                 <tr key={r.id}>
                   <td className="domain">{r.domain}</td>
                   <td>{r.kind === 'block' ? <span className="tag tag-blocked">{Icons.block}Bloquear</span> : <span className="tag tag-allowed">{Icons.check}Liberar</span>}</td>
@@ -71,6 +72,7 @@ export function RulesPage() {
           </table>
         )}
       </div>
+      <Pager pager={pager} />
       </>}
     </>
   )

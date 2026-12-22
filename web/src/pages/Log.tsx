@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type LiveEvent, type LogRow, type Reason } from '../api'
-import { ActionTag, DomainActions, Empty, ErrorNote, PageHead, Switch, reasonText } from '../components/ui'
+import { ActionTag, DomainActions, Empty, ErrorNote, PageHead, Pager, Switch, reasonText, usePager } from '../components/ui'
 import { fmtTime, qtypeName } from '../format'
 import { clientLabel, useClients, useListNames } from '../hooks'
 import { Icons } from '../icons'
 
-const MAX_LIVE = 300
+/** Rows kept while live; older ones come back with the arrows. */
+const MAX_LIVE = 1000
 
 export function LogPage() {
   const [rows, setRows] = useState<LogRow[]>([])
@@ -16,6 +17,11 @@ export function LogPage() {
   // Starts on every time the page opens; turning it off lasts only until you leave.
   const [live, setLive] = useState(true)
   const [more, setMore] = useState(true)
+  const pager = usePager(rows, 'log')
+  // Paging back looks at history: live stops so the rows do not slide under you.
+  useEffect(() => {
+    if (pager.page > 1) setLive(false)
+  }, [pager.page])
   // Rules added from this page: domain -> what the user chose. A rule also covers subdomains.
   const [over, setOver] = useState<Record<string, 'block' | 'allow'>>({})
   const view = (r: LogRow): { action: 'allow' | 'block'; reason: Reason } => {
@@ -29,7 +35,7 @@ export function LogPage() {
   filters.current = { client, q, onlyBlocked }
 
   const query = (before?: number) => {
-    const p = new URLSearchParams({ limit: '100' })
+    const p = new URLSearchParams({ limit: String(pager.size) })
     if (client) p.set('client', client)
     if (q.trim()) p.set('q', q.trim())
     if (onlyBlocked) p.set('only_blocked', 'true')
@@ -37,12 +43,12 @@ export function LogPage() {
     return api<LogRow[]>(`/log?${p}`)
   }
 
-  const load = () => query().then((r) => { setRows(r); setMore(r.length === 100); setError(null) }).catch((e) => setError(e.message))
+  const load = () => query().then((r) => { setRows(r); setMore(r.length === pager.size); pager.setPage(1); setError(null) }).catch((e) => setError(e.message))
   useEffect(() => {
     const t = setTimeout(load, 250)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, q, onlyBlocked])
+  }, [client, q, onlyBlocked, pager.size])
 
   useEffect(() => {
     if (!live) return
@@ -64,14 +70,15 @@ export function LogPage() {
     if (!last) return
     const r = await query(last.ts_ms)
     setRows((x) => [...x, ...r])
-    setMore(r.length === 100)
+    setMore(r.length === pager.size)
+    if (r.length > 0) pager.setPage(pager.page + 1)
   }
 
   return (
     <>
       <PageHead title="Cada consulta," accent="em tempo real" lede="Veja o que cada aparelho pediu e bloqueie com um clique.">
         <label className="row" style={{ gap: 8, fontSize: 13, color: 'var(--muted)' }}>
-          <Switch checked={live} onChange={setLive} label="Ao vivo" />Ao vivo
+          <Switch checked={live} onChange={(v) => { setLive(v); if (v) pager.setPage(1) }} label="Ao vivo" />Ao vivo
         </label>
       </PageHead>
       <div className="row" style={{ marginBottom: 14 }}>
@@ -95,7 +102,7 @@ export function LogPage() {
           <table>
             <thead><tr><th>Hora</th><th>Aparelho</th><th>Domínio</th><th>Tipo</th><th>Situação</th><th>Motivo</th><th>Tempo</th><th /></tr></thead>
             <tbody>
-              {rows.map((r, i) => {
+              {pager.slice.map((r, i) => {
                 const v = view(r)
                 return (
                 <tr key={`${r.ts_ms}-${i}`}>
@@ -114,9 +121,7 @@ export function LogPage() {
           </table>
         )}
       </div>
-      {!live && more && rows.length > 0 && (
-        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}><button className="btn" onClick={older}>Carregar mais antigas</button></div>
-      )}
+      <Pager pager={pager} more={more} onNext={older} />
     </>
   )
 }

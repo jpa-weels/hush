@@ -36,6 +36,8 @@ export const Icons = {
   play: <I><path d="M7 5l12 7-12 7z" fill="currentColor" stroke="none" /></I>,
   up: <I><path d="M12 19V5M6 11l6-6 6 6" /></I>,
   down: <I><path d="M12 5v14M6 13l6 6 6-6" /></I>,
+  left: <I><path d="M15 6l-6 6 6 6" /></I>,
+  right: <I><path d="M9 6l6 6-6 6" /></I>,
   search: <I><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></I>,
   clock: <I><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></I>,
   bolt: <I><path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z" /></I>,

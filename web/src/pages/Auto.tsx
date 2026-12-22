@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type AiInfo, type AutoNow, type AutoRow, type Settings } from '../api'
-import { AiSeal, DomainActions, Empty, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
+import { AiSeal, DomainActions, Empty, ErrorNote, PageHead, Pager, Seg, toast, useLoad, usePager } from '../components/ui'
 import { fmtAgo, fmtNum } from '../format'
 import { navigate } from '../router'
 
@@ -71,6 +71,7 @@ export function AutoPage() {
   const rows = useLoad(() => api<AutoRow[]>('/auto'), [], 5000)
   const settings = useLoad(() => api<Settings>('/settings'))
   const ai = useLoad(() => api<AiInfo>('/ai'), [], 5000)
+  const pager = usePager(rows.data ?? [], 'auto')
   const s = settings.data
   const aiOn = !!ai.data && ai.data.enabled && ai.data.key_set
 
@@ -112,7 +113,7 @@ export function AutoPage() {
           <table>
             <thead><tr><th>Domínio</th><th>Situação</th><th>Pontos</th><th>Consultas</th><th>Última vez</th><th /></tr></thead>
             <tbody>
-              {rows.data?.map((r) => {
+              {pager.slice.map((r) => {
                 const blocked = BLOCKED.includes(r.now)
                 return (
                   <tr key={r.domain} style={r.now === 'none' ? { opacity: 0.6 } : undefined}>
@@ -136,6 +137,7 @@ export function AutoPage() {
           </table>
         )}
       </div>
+      <Pager pager={pager} />
     </>
   )
 }

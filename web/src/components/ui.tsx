@@ -149,3 +149,47 @@ export function DomainActions({ domain, blocked, onDone }: { domain: string; blo
     <button className="btn btn-sm btn-block" disabled={busy} onClick={() => run('block')}>{Icons.block}Bloquear</button>
   )
 }
+
+// ---- pagination ----
+export const PAGE_SIZES = [25, 50, 100, 200] as const
+
+/** Page and page size of a list; the size is remembered per list in this browser. */
+export function usePager<T>(rows: T[], key: string) {
+  const [size, setSizeState] = useState<number>(() => {
+    const v = Number(localStorage.getItem(`pager:${key}`))
+    return (PAGE_SIZES as readonly number[]).includes(v) ? v : 25
+  })
+  const [page, setPage] = useState(1)
+  const pages = Math.max(1, Math.ceil(rows.length / size))
+  const current = Math.min(page, pages)
+  const setSize = (n: number) => {
+    localStorage.setItem(`pager:${key}`, String(n))
+    setSizeState(n)
+    setPage(1)
+  }
+  return { page: current, pages, size, setPage, setSize, total: rows.length, slice: rows.slice((current - 1) * size, current * size) }
+}
+
+/** Arrows, "1–25 de 340" and the page size. `more`: the server has older rows past the last page. */
+export function Pager({ pager, more = false, onNext }: { pager: ReturnType<typeof usePager<unknown>>; more?: boolean; onNext?: () => void }) {
+  const { page, pages, size, total, setPage, setSize } = pager
+  if (total === 0) return null
+  const from = (page - 1) * size + 1
+  const to = Math.min(page * size, total)
+  const canNext = page < pages || more
+  return (
+    <div className="pager">
+      <label className="pager-size">
+        <select className="select" value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Itens por página">
+          {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} por página</option>)}
+        </select>
+      </label>
+      <span className="pager-count">{from}–{to} de {total}{more ? '+' : ''}</span>
+      <div className="row" style={{ gap: 4 }}>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Página anterior">{Icons.left}</button>
+        <span className="pager-page">{page} / {pages}{more ? '+' : ''}</span>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!canNext} onClick={() => (page < pages ? setPage(page + 1) : onNext?.())} aria-label="Próxima página">{Icons.right}</button>
+      </div>
+    </div>
+  )
+}
