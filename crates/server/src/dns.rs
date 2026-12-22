@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, ResponseCode};
-use hickory_proto::rr::rdata::{A, AAAA};
+use hickory_proto::rr::rdata::{A, AAAA, CNAME};
 use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -234,7 +234,13 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
         let signal = matches!(decision.reason, Reason::Category { .. }) && crate::categories::is_signal(&domain);
         blocked_response(req, if signal { BlockingMode::Nxdomain } else { settings.blocking_mode }, &name, qtype)
     } else {
-        let answer = match state.cache.get(&name, qtype) {
+        // Safe search: ask for the safe host and answer the original name as its alias.
+        let alias = match &decision.reason {
+            Reason::SafeSearch { target } => Name::from_ascii(format!("{target}.")).ok(),
+            _ => None,
+        };
+        let ask = alias.clone().unwrap_or_else(|| name.clone());
+        let answer = match state.cache.get(&ask, qtype) {
             Some(a) => {
                 ev.cached = true;
                 Ok(a)
@@ -242,13 +248,13 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
             None => {
                 let t = Instant::now();
                 let fwd = state.forwarder.load();
-                let r = fwd.resolve(&name, qtype).await;
+                let r = fwd.resolve(&ask, qtype).await;
                 if r.is_ok() {
                     state.metrics.upstream_us_sum.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
                     Metrics::inc(&state.metrics.upstream_count);
                 }
                 if let Ok(a) = &r {
-                    state.cache.put(&name, qtype, a);
+                    state.cache.put(&ask, qtype, a);
                 }
                 r
             }
@@ -274,6 +280,9 @@ pub async fn handle(state: &AppState, client: IpAddr, req: &Message) -> Message 
                     }
                     None => {
                         let mut m = base_response(req, a.rcode);
+                        if let Some(target) = alias {
+                            m.add_answer(Record::from_rdata(name.clone(), 300, RData::CNAME(CNAME(target))));
+                        }
                         for r in a.records {
                             m.add_answer(r);
                         }

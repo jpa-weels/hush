@@ -17,6 +17,8 @@ pub struct Service {
     /// A block list (Listas page) instead of fixed domains: turning the service
     /// on creates or enables the list.
     pub list: Option<(&'static str, &'static str)>,
+    /// Safe search: the hosts in `domains` (exact) are answered as an alias of this name.
+    pub rewrite: Option<&'static str>,
 }
 
 pub struct Card {
@@ -27,8 +29,14 @@ pub struct Card {
 }
 
 const fn s(id: &'static str, name: &'static str, domains: &'static [&'static str]) -> Service {
-    Service { id, name, domains, list: None }
+    Service { id, name, domains, list: None, rewrite: None }
 }
+
+const fn safe(id: &'static str, name: &'static str, hosts: &'static [&'static str], target: &'static str) -> Service {
+    Service { id, name, domains: hosts, list: None, rewrite: Some(target) }
+}
+
+const YOUTUBE_HOSTS: &[&str] = &["www.youtube.com", "m.youtube.com", "youtubei.googleapis.com", "youtube.googleapis.com", "www.youtube-nocookie.com"];
 
 pub const NSFW_LIST: (&str, &str) =
     ("HaGeZi NSFW (conteúdo adulto)", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt");
@@ -120,7 +128,19 @@ pub const CATALOG: &[Card] = &[
         about: "Sites pornográficos.",
         services: &[
             s("adult-sites", "Principais sites", &["pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com", "youporn.com", "onlyfans.com", "chaturbate.com", "stripchat.com"]),
-            Service { id: "nsfw-list", name: "Lista NSFW (milhares de sites)", domains: &[], list: Some(NSFW_LIST) },
+            Service { id: "nsfw-list", name: "Lista NSFW (milhares de sites)", domains: &[], list: Some(NSFW_LIST), rewrite: None },
+        ],
+    },
+    Card {
+        id: "safesearch",
+        name: "Busca segura",
+        about: "Liga a Busca Segura e o Modo restrito sem bloquear os sites.",
+        services: &[
+            safe("google-safe", "Google (Busca Segura)", &["www.google.com", "google.com", "www.google.com.br", "google.com.br"], "forcesafesearch.google.com"),
+            safe("youtube-moderate", "YouTube restrito (moderado)", YOUTUBE_HOSTS, "restrictmoderate.youtube.com"),
+            safe("youtube-strict", "YouTube restrito (rigoroso)", YOUTUBE_HOSTS, "restrict.youtube.com"),
+            safe("bing-safe", "Bing (SafeSearch)", &["www.bing.com", "bing.com"], "strict.bing.com"),
+            safe("ddg-safe", "DuckDuckGo (Safe Search)", &["duckduckgo.com", "www.duckduckgo.com", "start.duckduckgo.com"], "safe.duckduckgo.com"),
         ],
     },
     Card {
@@ -143,6 +163,18 @@ pub const CATALOG: &[Card] = &[
     },
 ];
 
+/// (exact host, alias target) pairs for the safe search services turned on.
+/// With both YouTube levels on, the strict one wins (it comes later).
+pub fn rewrite_input(on: &BTreeSet<String>) -> Vec<(String, String)> {
+    CATALOG
+        .iter()
+        .flat_map(|c| c.services)
+        .filter(|s| on.contains(s.id))
+        .filter_map(|s| s.rewrite.map(|t| (s, t)))
+        .flat_map(|(s, t)| s.domains.iter().map(move |d| (d.to_string(), t.to_string())))
+        .collect()
+}
+
 /// Domains that browsers and phones query to decide whether to skip the
 /// network DNS. Blocked, they must answer "does not exist" (NXDOMAIN), not
 /// 0.0.0.0: Firefox (use-application-dns.net) and iCloud Private Relay
@@ -162,12 +194,12 @@ pub async fn enabled(state: &AppState) -> anyhow::Result<BTreeSet<String>> {
     Ok(state.db.setting_get::<BTreeSet<String>>("categories").await?.unwrap_or_default())
 }
 
-/// (service name, domain) pairs for the engine.
+/// (service name, domain) pairs for the engine's block layer.
 pub fn engine_input(on: &BTreeSet<String>) -> Vec<(String, String)> {
     CATALOG
         .iter()
         .flat_map(|c| c.services)
-        .filter(|s| on.contains(s.id))
+        .filter(|s| on.contains(s.id) && s.rewrite.is_none())
         .flat_map(|s| s.domains.iter().map(move |d| (s.name.to_string(), d.to_string())))
         .collect()
 }

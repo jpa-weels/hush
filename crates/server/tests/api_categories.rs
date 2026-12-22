@@ -30,7 +30,7 @@ async fn catalog_lists_the_cards_and_starts_all_off() {
     let (s, v, _) = a.call(Method::GET, "/api/categories", None).await;
     assert_eq!(s, StatusCode::OK);
     let ids: Vec<_> = v.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
-    assert_eq!(ids, ["social", "messages", "video", "shopping", "bets", "games", "adult", "bypass"]);
+    assert_eq!(ids, ["social", "messages", "video", "shopping", "bets", "games", "adult", "safesearch", "bypass"]);
     let tiktok = service(&v, "tiktok");
     assert_eq!(tiktok["name"], "TikTok");
     assert!(tiktok["domains"].as_array().unwrap().contains(&json!("tiktok.com")));
@@ -240,4 +240,40 @@ async fn profiles_need_a_unique_name_and_real_devices() {
         let (s, _, _) = a.call(Method::PUT, "/api/groups", Some(body.clone())).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{body}");
     }
+}
+
+/// Answers every name with 203.0.113.<n> and remembers what was asked.
+struct EchoFwd(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+#[async_trait::async_trait]
+impl addns::upstream::Forwarder for EchoFwd {
+    async fn resolve(&self, name: &hickory_proto::rr::Name, _: hickory_proto::rr::RecordType) -> Result<addns::upstream::Answer, addns::upstream::ForwardError> {
+        use hickory_proto::rr::{rdata::A, RData, Record};
+        self.0.lock().unwrap().push(name.to_ascii());
+        let rec = Record::from_rdata(name.clone(), 60, RData::A(A(std::net::Ipv4Addr::new(203, 0, 113, 7))));
+        Ok(addns::upstream::Answer { rcode: hickory_proto::op::ResponseCode::NoError, records: vec![rec], upstream: "eco".into() })
+    }
+}
+
+#[tokio::test]
+async fn safe_search_answers_google_with_the_forced_safe_address() {
+    use hickory_proto::rr::RData;
+    let a = logged().await;
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    a.api.app.set_forwarder(Box::new(EchoFwd(asked.clone())));
+    a.call(Method::PUT, "/api/categories", Some(json!({"services": ["google-safe", "youtube-strict"], "enabled": true}))).await;
+    let pc = json!({"target": "safesearch", "schedules": [{"days": [1, 2, 3, 4, 5, 6, 7], "from": "00:00", "to": "24:00", "action": "allow", "devices": ["192.168.0.157"]}]});
+    a.call(Method::PUT, "/api/categories/schedules", Some(pc)).await;
+
+    let r = ask(&a, "192.168.0.20", "www.google.com.br.").await;
+    let cname = r.answers.iter().find_map(|rec| match &rec.data { RData::CNAME(c) => Some(c.0.to_ascii()), _ => None });
+    assert_eq!(cname.as_deref(), Some("forcesafesearch.google.com."));
+    assert!(r.answers.iter().any(|rec| matches!(rec.data, RData::A(_))), "vem também o endereço da busca segura");
+    assert!(asked.lock().unwrap().contains(&"forcesafesearch.google.com.".to_string()));
+
+    let r = ask(&a, "192.168.0.20", "m.youtube.com.").await;
+    assert!(r.answers.iter().any(|rec| matches!(&rec.data, RData::CNAME(c) if c.0.to_ascii() == "restrict.youtube.com.")));
+    let r = ask(&a, "192.168.0.157", "www.google.com.br.").await;
+    assert!(!r.answers.iter().any(|rec| matches!(rec.data, RData::CNAME(_))), "o PC do Jean ficou de fora");
+    let r = ask(&a, "192.168.0.20", "mail.google.com.").await;
+    assert!(!r.answers.iter().any(|rec| matches!(rec.data, RData::CNAME(_))), "o Gmail não muda");
 }

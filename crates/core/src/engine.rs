@@ -25,6 +25,8 @@ pub enum Reason {
     ManualBlock,
     /// A service turned on in Regras > Categorias (TikTok, Shopee...). Carries its name.
     Category { service: String },
+    /// Safe search forced: answered as an alias (CNAME) of `target`.
+    SafeSearch { target: String },
     ListException { list: ListId },
     List { list: ListId },
     Auto { score: u32 },
@@ -54,6 +56,10 @@ pub struct EngineInput {
     pub category_block: Vec<(String, String)>,
     /// Devices (IP) with their own category list, replacing `category_block` for them.
     pub category_by_client: Vec<(String, Vec<(String, String)>)>,
+    /// (exact host, target) safe search aliases, e.g. www.google.com -> forcesafesearch.google.com.
+    pub rewrite: Vec<(String, String)>,
+    /// Devices with their own alias list, replacing `rewrite` for them.
+    pub rewrite_by_client: Vec<(String, Vec<(String, String)>)>,
 }
 
 #[derive(Debug, Default)]
@@ -64,6 +70,8 @@ pub struct Engine {
     category_block: DomainMap<usize>,
     category_names: Vec<String>,
     category_client: HashMap<String, DomainMap<usize>>,
+    rewrite: HashMap<String, String>,
+    rewrite_client: HashMap<String, HashMap<String, String>>,
     list_allow: DomainMap<ListId>,
     list_block: DomainMap<ListId>,
     neighbors: HashMap<String, usize>,
@@ -101,6 +109,8 @@ impl Engine {
             }
             e.category_client.insert(client.clone(), map);
         }
+        e.rewrite = input.rewrite.iter().cloned().collect();
+        e.rewrite_client = input.rewrite_by_client.iter().map(|(c, pairs)| (c.clone(), pairs.iter().cloned().collect())).collect();
         for (id, list) in &input.lists {
             for d in &list.allow {
                 e.list_allow.insert(d, *id);
@@ -137,6 +147,10 @@ impl Engine {
         }
         if let Some(i) = self.categories_for(client).lookup(domain) {
             return d(Action::Block, Reason::Category { service: self.category_names[i].clone() });
+        }
+        let aliases = client.and_then(|c| self.rewrite_client.get(c)).unwrap_or(&self.rewrite);
+        if let Some(target) = aliases.get(domain) {
+            return d(Action::Allow, Reason::SafeSearch { target: target.clone() });
         }
         if let Some(list) = self.list_allow.lookup(domain) {
             return d(Action::Allow, Reason::ListException { list });
@@ -207,7 +221,31 @@ mod tests {
     }
 
     fn input() -> EngineInput {
-        EngineInput { lists: vec![], manual_block: vec![], manual_allow: vec![], auto: AutoConfig::default(), category_block: vec![], category_by_client: vec![] }
+        EngineInput { lists: vec![], manual_block: vec![], manual_allow: vec![], auto: AutoConfig::default(), category_block: vec![], category_by_client: vec![], ..Default::default() }
+    }
+
+    #[test]
+    fn safe_search_rewrites_only_the_exact_search_hosts() {
+        let mut i = input();
+        i.rewrite.push(("www.google.com".into(), "forcesafesearch.google.com".into()));
+        i.rewrite_by_client.push(("192.168.0.157".into(), vec![]));
+        let e = Engine::build(i);
+        let safe = Reason::SafeSearch { target: "forcesafesearch.google.com".into() };
+        assert_eq!(e.decide_for("www.google.com", Some("192.168.0.20")), Decision { action: Action::Allow, reason: safe });
+        assert_eq!(e.decide_for("mail.google.com", Some("192.168.0.20")).reason, Reason::None, "o Gmail não muda");
+        assert_eq!(e.decide_for("www.google.com", Some("192.168.0.157")).reason, Reason::None, "aparelho sem busca segura");
+    }
+
+    #[test]
+    fn a_block_or_a_release_rule_beats_safe_search() {
+        let mut i = input();
+        i.rewrite.push(("www.youtube.com".into(), "restrict.youtube.com".into()));
+        i.rewrite.push(("www.bing.com".into(), "strict.bing.com".into()));
+        i.category_block.push(("YouTube".into(), "youtube.com".into()));
+        i.manual_allow.push("bing.com".into());
+        let e = Engine::build(i);
+        assert_eq!(e.decide("www.youtube.com").reason, Reason::Category { service: "YouTube".into() });
+        assert_eq!(e.decide("www.bing.com").reason, Reason::ManualAllow);
     }
 
     #[test]

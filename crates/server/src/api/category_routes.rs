@@ -40,7 +40,7 @@ pub async fn categories(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiRes
                 ),
             };
             services.push(json!({
-                "id": s.id, "name": s.name, "domains": s.domains, "list": s.list.is_some(), "enabled": enabled,
+                "id": s.id, "name": s.name, "domains": s.domains, "list": s.list.is_some(), "rewrite": s.rewrite, "enabled": enabled,
                 "blocked_now": blocked_now, "next_change": next, "schedules": of(s.id),
             }));
         }

@@ -83,6 +83,7 @@ export function reasonText(r: Reason, listNames: Record<number, string> = {}): s
     case 'manual_block': return 'Bloqueado por você'
     case 'manual_allow': return 'Liberado por você'
     case 'category': return `Categoria: ${r.service}`
+    case 'safe_search': return 'Busca segura'
     case 'list': return `Lista: ${listNames[r.list] ?? `#${r.list}`}`
     case 'list_exception': return `Exceção da lista ${listNames[r.list] ?? `#${r.list}`}`
     case 'auto': return 'Automático'

@@ -29,6 +29,7 @@ export type Reason =
   | { kind: 'manual_allow' }
   | { kind: 'manual_block' }
   | { kind: 'category'; service: string }
+  | { kind: 'safe_search'; target: string }
   | { kind: 'list_exception'; list: number }
   | { kind: 'list'; list: number }
   | { kind: 'auto'; score: number }
@@ -92,6 +93,8 @@ export interface Schedule { days: number[]; from: string; to: string; action: 'a
 export interface Group { id: string; name: string; devices: string[] }
 export interface CategoryService {
   id: string; name: string; domains: string[]; list: boolean
+  /** Safe search: the hosts are answered as an alias of this name. */
+  rewrite: string | null
   /** The switch: the normal state. */
   enabled: boolean
   /** The switch with the schedules applied, right now. */

@@ -60,7 +60,7 @@ function nowText(s: CategoryService, scheduled: boolean): string | null {
 }
 
 /** `blocked`: the switch state; `null` for a card with only some services on. */
-type Editing = { target: string; title: string; schedules: Schedule[]; blocked: boolean | null; card: boolean }
+type Editing = { target: string; title: string; schedules: Schedule[]; blocked: boolean | null; card: boolean; safe?: boolean }
 
 /** Regras > Categorias: one card per kind of site, a switch per card and per service, and time windows. */
 export function CategoriesTab() {
@@ -77,7 +77,8 @@ export function CategoriesTab() {
     cards.setData((cards.data ?? []).map((c) => ({ ...c, services: c.services.map((s) => (ids.has(s.id) ? { ...s, enabled } : s)) })))
     try {
       await api('/categories', { method: 'PUT', body: { services: [...ids], enabled } })
-      toast(enabled ? `${what} bloqueado` : `${what} liberado`)
+      const safe = services.every((s) => s.rewrite)
+      toast(safe ? `${what}: ${enabled ? 'ligado' : 'desligado'}` : enabled ? `${what} bloqueado` : `${what} liberado`)
       if (enabled && services.some((s) => s.list)) toast('Baixando a lista. Pode levar um minuto.')
     } catch (e) {
       toast((e as Error).message)
@@ -102,6 +103,8 @@ export function CategoriesTab() {
               const all = on === c.services.length
               const anySched = c.schedules.length > 0 || c.services.some((s) => s.schedules.length > 0)
               const nowOn = c.services.filter((s) => s.blocked_now).length
+              // Safe search does not block anything: its services are "ligados".
+              const word = c.services.every((s) => s.rewrite) ? 'ligados' : 'bloqueados'
               // The card's window shows once, here; a service line appears only for its own window.
               const free = c.services.filter((s) => !s.list && s.schedules.length === 0)
               const rep = c.schedules.length > 0 ? free.find((s) => s.enabled) ?? free[0] : undefined
@@ -114,14 +117,14 @@ export function CategoriesTab() {
                       <h2 className="section" style={{ margin: 0 }}>{c.name}</h2>
                       <p className="cat-about">
                         {c.about}{' '}
-                        {anySched ? <strong>{nowOn} de {c.services.length} bloqueados agora</strong> : on > 0 ? <strong>{on} de {c.services.length} bloqueados</strong> : 'Nada bloqueado.'}
+                        {anySched ? <strong>{nowOn} de {c.services.length} {word} agora</strong> : on > 0 ? <strong>{on} de {c.services.length} {word}</strong> : word === 'ligados' ? 'Nada ligado.' : 'Nada bloqueado.'}
                       </p>
                       {c.schedules.map((s, k) => <p key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(s, who)}</p>)}
                       {cardNow && <div className={`cat-now ${cardNow.blocked ? 'blocked' : 'allowed'}`}>{cardNow.text}</div>}
                     </div>
                     <div className="cat-tools">
                       <button type="button" className={`btn btn-sm btn-ghost cat-clock${c.schedules.length ? ' on' : ''}`} aria-label={`Horários de ${c.name}`} title="Horários do cartão"
-                        onClick={() => setEditing({ target: c.id, title: c.name, schedules: c.schedules, blocked: all ? true : on === 0 ? false : null, card: true })}>{Icons.clock}</button>
+                        onClick={() => setEditing({ target: c.id, title: c.name, schedules: c.schedules, blocked: all ? true : on === 0 ? false : null, card: true, safe: c.services.every((x) => x.rewrite) })}>{Icons.clock}</button>
                       <Switch tone="block" checked={all} onChange={() => set(c.services, !all, c.name)} label={`${all ? 'Liberar' : 'Bloquear'} todos de ${c.name}`} />
                     </div>
                   </header>
@@ -133,7 +136,7 @@ export function CategoriesTab() {
                           <div style={{ minWidth: 0 }}>
                             <div className="cat-name">{s.name}</div>
                             <div className="cat-domains" title={s.domains.join(', ')}>
-                              {s.list ? 'Lista com milhares de sites, atualizada sozinha. Aparece em Listas.' : s.domains.join(', ')}
+                              {s.list ? 'Lista com milhares de sites, atualizada sozinha. Aparece em Listas.' : s.rewrite ? `Troca ${s.domains.join(', ')} por ${s.rewrite}` : s.domains.join(', ')}
                             </div>
                             {status && <div className={`cat-now ${s.blocked_now ? 'blocked' : 'allowed'}`}>{Icons.clock}{status}</div>}
                             {s.schedules.filter((x) => x.devices.length > 0).map((x, k) => <div key={k} className="cat-sched-sum">{Icons.clock}{scheduleText(x, who)}</div>)}
@@ -141,9 +144,9 @@ export function CategoriesTab() {
                           <div className="cat-tools">
                             {!s.list && (
                               <button type="button" className={`btn btn-sm btn-ghost cat-clock${s.schedules.length ? ' on' : ''}`} aria-label={`Horários de ${s.name}`} title="Horários só deste serviço"
-                                onClick={() => setEditing({ target: s.id, title: s.name, schedules: s.schedules, blocked: s.enabled, card: false })}>{Icons.clock}</button>
+                                onClick={() => setEditing({ target: s.id, title: s.name, schedules: s.schedules, blocked: s.enabled, card: false, safe: !!s.rewrite })}>{Icons.clock}</button>
                             )}
-                            <Switch tone="block" checked={s.enabled} onChange={(v) => set([s], v, s.name)} label={`Bloquear ${s.name}`} />
+                            <Switch tone="block" checked={s.enabled} onChange={(v) => set([s], v, s.name)} label={`${s.rewrite ? 'Ligar' : 'Bloquear'} ${s.name}`} />
                           </div>
                         </li>
                       )
@@ -203,6 +206,7 @@ function ScheduleEditor({ editing, who, onClose, onSaved }: { editing: Editing; 
           {editing.blocked === null ? 'Fora desses horários vale o botão de cada serviço.' : `Fora desses horários vale o botão, que está em ${editing.blocked ? 'bloqueado' : 'liberado'}.`}
           {editing.card ? ' Vale para todos os serviços do cartão. Um horário no próprio serviço vence o do cartão.' : ' Este horário vence o do cartão.'}
           {' '}Um horário que passa da meia-noite (22:00 às 07:00) termina no dia seguinte. Uma regra só para alguns aparelhos vence a regra para todos.
+          {editing.safe && ' Aqui, Bloquear liga a busca segura e Liberar desliga.'}
         </p>
         {rows.length === 0 && <p className="dim" style={{ fontSize: 13 }}>Nenhum horário ainda.</p>}
         <div className="stack" style={{ gap: 10 }}>
