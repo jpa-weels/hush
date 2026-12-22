@@ -257,7 +257,8 @@ function BackupCard() {
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
-      a.download = `hush-configuracao-${new Date().toISOString().slice(0, 10)}.json`
+      const d = new Date()
+      a.download = `hush-configuracao-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`
       a.click()
       URL.revokeObjectURL(a.href)
     } catch (e) {
