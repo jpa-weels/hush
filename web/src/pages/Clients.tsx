@@ -6,6 +6,8 @@ import { UsageCard } from './Usage'
 
 export function ClientsPage() {
   const { data, error, reload } = useLoad(() => api<Client[]>('/clients'))
+  // devices away from the network keep their name under the MAC; they show up again when they come back
+  const present = (data ?? []).filter((c) => !c.ip.startsWith('mac:'))
   const [names, setNames] = useState<Record<string, string>>({})
 
   const [busy, setBusy] = useState(false)
@@ -48,21 +50,22 @@ export function ClientsPage() {
 
   return (
     <>
-      <PageHead title="Aparelhos" accent="da casa" lede="Cada aparelho aparece pelo IP. Dê um nome para reconhecer fácil no log e na página Sites.">
+      <PageHead title="Aparelhos" accent="da casa" lede="Dê um nome para reconhecer fácil no log e na página Sites. O nome e os perfis seguem o aparelho pelo MAC, mesmo se o IP mudar.">
         <button className="btn btn-ghost" onClick={reload}>Atualizar</button>
         <button className="btn" onClick={prune} disabled={busy || !data?.length}>Limpar inativos</button>
       </PageHead>
       <ErrorNote error={error} />
-      <UsageCard clients={data ?? []} />
+      <UsageCard clients={present} />
       <div className="table-wrap appear" style={{ marginTop: 16 }}>
-        {data && data.length === 0 ? <Empty title="Nenhum aparelho ainda">Eles aparecem assim que usarem este DNS.</Empty> : (
+        {data && present.length === 0 ? <Empty title="Nenhum aparelho ainda">Eles aparecem assim que usarem este DNS.</Empty> : (
           <table>
             <thead><tr><th>IP</th><th>Nome</th><th /></tr></thead>
             <tbody>
-              {data?.map((c) => (
+              {present.map((c) => (
                 <tr key={c.ip}>
                   <td className="num">
                     {c.ip}
+                    {c.mac && <div className="dim" style={{ fontSize: 11.5, fontWeight: 400 }} title="Endereço físico do aparelho">MAC {c.mac}</div>}
                     <div className="dim" style={{ fontSize: 11.5, fontWeight: 400 }}>{lastSeen(c.last_seen_ms)}</div>
                   </td>
                   <td>

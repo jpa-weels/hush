@@ -113,6 +113,9 @@ CREATE TABLE IF NOT EXISTS ai_verdicts (
 DELETE FROM upstreams WHERE addr = 'https://cloudflare-dns.com/dns-query@1.1.1.1'
 AND (SELECT group_concat(kind || ' ' || addr, ',') FROM (SELECT kind, addr FROM upstreams ORDER BY position))
     = 'doh https://security.cloudflare-dns.com/dns-query@1.1.1.2,doh https://security.cloudflare-dns.com/dns-query@1.0.0.2,doh https://cloudflare-dns.com/dns-query@1.1.1.1';
+"#, r#"
+-- 8: devices by MAC. `key` is where the device's name and rules live: its IP, or "mac:<mac>" while away.
+CREATE TABLE IF NOT EXISTS client_macs (mac TEXT PRIMARY KEY, key TEXT NOT NULL, hostname TEXT, tried_ms INTEGER NOT NULL DEFAULT 0);
 "#];
 
 impl Db {

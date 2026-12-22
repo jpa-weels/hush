@@ -256,8 +256,10 @@ pub fn expand(schedules: &[Schedule], groups: &[Group]) -> Vec<Schedule> {
             let mut ips: Vec<String> = Vec::new();
             for d in &s.devices {
                 match d.strip_prefix(GROUP_PREFIX) {
-                    Some(id) => ips.extend(groups.iter().filter(|g| g.id == id).flat_map(|g| g.devices.iter().cloned())),
-                    None => ips.push(d.clone()),
+                    Some(id) => ips.extend(groups.iter().filter(|g| g.id == id).flat_map(|g| g.devices.iter().filter(|d| d.parse::<std::net::IpAddr>().is_ok()).cloned())),
+                    // a device that is away ("mac:...") has no IP to apply to
+                    None if d.parse::<std::net::IpAddr>().is_ok() => ips.push(d.clone()),
+                    None => {}
                 }
             }
             ips.sort();
@@ -334,7 +336,7 @@ pub fn validate_with(s: &Schedule, groups: &[Group]) -> Result<(), &'static str>
         match d.strip_prefix(GROUP_PREFIX) {
             Some(id) if !groups.iter().any(|g| g.id == id) => return Err("Esse perfil não existe mais"),
             Some(_) => {}
-            None if d.parse::<std::net::IpAddr>().is_err() => return Err("Aparelho inválido"),
+            None if !crate::devices::valid_key(d) => return Err("Aparelho inválido"),
             None => {}
         }
     }

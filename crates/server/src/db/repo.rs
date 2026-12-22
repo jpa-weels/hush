@@ -242,7 +242,8 @@ impl Db {
             .clients_seen(list_since_ms)
             .await?
             .into_iter()
-            .filter(|c| c.last_seen_ms.is_none_or(|t| t < active_since_ms))
+            // a device that is away keeps its name under its MAC until it comes back
+            .filter(|c| !c.ip.starts_with(crate::devices::MAC_PREFIX) && c.last_seen_ms.is_none_or(|t| t < active_since_ms))
             .map(|c| c.ip)
             .collect();
         for ip in &stale {

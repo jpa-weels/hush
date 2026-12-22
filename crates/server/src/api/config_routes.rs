@@ -184,16 +184,19 @@ pub async fn upstream_presets(_: AuthUser) -> Json<Vec<UpstreamConfig>> {
 
 #[derive(Serialize)]
 pub struct ClientOut {
+    /// IP, or "mac:<mac>" for a device that is away and whose IP went to another one.
     ip: String,
     name: Option<String>,
     last_seen_ms: Option<i64>,
+    mac: Option<String>,
 }
 
 const CLIENTS_WINDOW_MS: i64 = 30 * 86_400_000;
 
 pub async fn clients(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<ClientOut>>> {
     let rows = api.app.db.clients_seen(now_ms() - CLIENTS_WINDOW_MS).await?;
-    Ok(Json(rows.into_iter().map(|c| ClientOut { ip: c.ip, name: c.name, last_seen_ms: c.last_seen_ms }).collect()))
+    let macs: std::collections::HashMap<String, String> = crate::devices::bindings(&api.app).await?.into_iter().map(|(m, k)| (k, m)).collect();
+    Ok(Json(rows.into_iter().map(|c| ClientOut { mac: macs.get(&c.ip).cloned(), ip: c.ip, name: c.name, last_seen_ms: c.last_seen_ms }).collect()))
 }
 
 pub async fn client_delete(_: AuthUser, State(api): State<Arc<ApiState>>, Path(ip): Path<String>) -> ApiResult<StatusCode> {

@@ -87,6 +87,7 @@ pub async fn start() -> anyhow::Result<Running> {
     spawn_retention(state.clone());
     addns::ai::spawn_worker(state.clone());
     addns::categories::spawn_ticker(state.clone());
+    addns::devices::spawn(state.clone());
     Ok(Running { state, api, panel_url })
 }
 

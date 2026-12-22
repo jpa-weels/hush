@@ -50,6 +50,12 @@ pub struct BClient {
 }
 
 #[derive(Serialize, Deserialize)]
+pub struct BMac {
+    mac: String,
+    key: String,
+}
+
+#[derive(Serialize, Deserialize)]
 pub struct BAi {
     enabled: bool,
     model: String,
@@ -73,6 +79,9 @@ pub struct Backup {
     /// Domains taken off the Automático.
     #[serde(default)]
     auto_ignore: Vec<String>,
+    /// Which MAC each device has, so names and rules follow it after a restore.
+    #[serde(default)]
+    macs: Vec<BMac>,
 }
 
 pub async fn backup_get(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Backup>> {
@@ -92,6 +101,7 @@ pub async fn backup_get(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiRes
         groups: categories::groups(s).await?,
         ai: BAi { enabled: ai.enabled, model: ai.model.clone() },
         auto_ignore: s.db.setting_get::<Vec<String>>("auto_ignore").await?.unwrap_or_default(),
+        macs: crate::devices::bindings(s).await?.into_iter().map(|(mac, key)| BMac { mac, key }).collect(),
     }))
 }
 
@@ -115,7 +125,19 @@ fn validate(b: &mut Backup) -> Result<(), ApiError> {
         return Err(bad("O arquivo não tem nenhum DNS de saída"));
     }
     for c in &b.clients {
-        c.ip.parse::<std::net::IpAddr>().map_err(|_| bad(format!("IP inválido no arquivo: {}", c.ip)))?;
+        if !crate::devices::valid_key(&c.ip) {
+            return Err(bad(format!("IP inválido no arquivo: {}", c.ip)));
+        }
+    }
+    for g in &b.groups {
+        if let Some(d) = g.devices.iter().find(|d| !crate::devices::valid_key(d)) {
+            return Err(bad(format!("Aparelho inválido no arquivo: {d}")));
+        }
+    }
+    for m in &b.macs {
+        if crate::devices::normalize_mac(&m.mac).as_deref() != Some(m.mac.as_str()) || !crate::devices::valid_key(&m.key) {
+            return Err(bad(format!("Aparelho inválido no arquivo: {}", m.mac)));
+        }
     }
     let s = &b.settings;
     if s.allowed_nets.is_empty() || s.rate_limit == 0 || s.retention_days == 0 || s.list_interval_h == 0 {
@@ -172,6 +194,7 @@ pub async fn backup_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(raw)
 
     let rules: Vec<(RuleKind, String)> = b.rules.iter().map(|r| (r.kind, r.domain.clone())).collect();
     let clients: Vec<(String, String)> = b.clients.iter().map(|c| (c.ip.clone(), c.name.trim().to_string())).collect();
+    let macs: Vec<(String, String)> = b.macs.iter().map(|m| (m.mac.clone(), m.key.clone())).collect();
     s.db.call(move |c| {
         let tx = c.transaction()?;
         tx.execute("DELETE FROM rules", [])?;
@@ -185,6 +208,9 @@ pub async fn backup_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(raw)
                 params![ip, name],
             )?;
             tx.execute("DELETE FROM client_hidden WHERE ip = ?1", [ip])?;
+        }
+        for (mac, key) in &macs {
+            tx.execute("INSERT INTO client_macs (mac, key) VALUES (?1, ?2) ON CONFLICT(mac) DO UPDATE SET key = excluded.key", params![mac, key])?;
         }
         for (key, value) in &settings {
             tx.execute(

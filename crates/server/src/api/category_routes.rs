@@ -176,7 +176,7 @@ pub async fn groups_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): 
             return Err(bad("Já existe um perfil com esse nome"));
         }
         let mut devices: Vec<String> = g.devices.iter().map(|d| d.trim().to_string()).collect();
-        if devices.iter().any(|d| d.parse::<std::net::IpAddr>().is_err()) {
+        if !devices.iter().all(|d| crate::devices::valid_key(d)) {
             return Err(bad("Aparelho inválido"));
         }
         devices.sort();

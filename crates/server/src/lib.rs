@@ -8,3 +8,4 @@ pub mod updater;
 pub mod api;
 pub mod ai;
 pub mod categories;
+pub mod devices;

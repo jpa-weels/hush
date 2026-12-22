@@ -13,4 +13,5 @@ export function useClients() {
   return data ?? []
 }
 
-export const clientLabel = (ip: string, clients: Client[]) => clients.find((c) => c.ip === ip)?.name ?? ip
+export const clientLabel = (ip: string, clients: Client[]) =>
+  clients.find((c) => c.ip === ip)?.name ?? (ip.startsWith('mac:') ? 'Aparelho fora da rede' : ip)
