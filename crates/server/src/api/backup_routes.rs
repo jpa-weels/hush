@@ -70,6 +70,9 @@ pub struct Backup {
     schedules: Vec<Schedule>,
     groups: Vec<Group>,
     ai: BAi,
+    /// Domains taken off the Automático.
+    #[serde(default)]
+    auto_ignore: Vec<String>,
 }
 
 pub async fn backup_get(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Backup>> {
@@ -88,6 +91,7 @@ pub async fn backup_get(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiRes
         schedules: categories::schedules(s).await?,
         groups: categories::groups(s).await?,
         ai: BAi { enabled: ai.enabled, model: ai.model.clone() },
+        auto_ignore: s.db.setting_get::<Vec<String>>("auto_ignore").await?.unwrap_or_default(),
     }))
 }
 
@@ -143,6 +147,7 @@ pub async fn backup_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(raw)
         ("categories", serde_json::to_string(&b.categories).map_err(anyhow::Error::from)?),
         ("schedules", serde_json::to_string(&b.schedules).map_err(anyhow::Error::from)?),
         ("groups", serde_json::to_string(&b.groups).map_err(anyhow::Error::from)?),
+        ("auto_ignore", serde_json::to_string(&b.auto_ignore).map_err(anyhow::Error::from)?),
     ];
 
     // lists: keep the ones whose address is in the file (their download stays), drop the rest

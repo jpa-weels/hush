@@ -231,3 +231,42 @@ async fn automatico_rows_carry_the_current_situation() {
     let (_, v, _) = a.call(Method::GET, "/api/auto", None).await;
     assert_eq!(situation(&v, "ads.other.com"), "manual_allow");
 }
+
+#[tokio::test]
+async fn dismissing_a_domain_takes_it_off_the_automatico_list_and_leaves_it_unblocked() {
+    let a = ready().await;
+    let (_, mut s, _) = a.call(Method::GET, "/api/settings", None).await;
+    s["auto"] = json!({"mode": "block", "threshold": 40});
+    a.call(Method::PUT, "/api/settings", Some(s)).await;
+    let now = addns::db::now_ms();
+    a.api
+        .app
+        .db
+        .call(move |c| {
+            let ins = "INSERT INTO query_log (ts_ms, client, domain, qtype, action, reason, upstream, elapsed_us, cached) VALUES (?1, '192.168.0.5', ?2, 1, 'block', ?3, NULL, 1, 0)";
+            for (d, s) in [("ads.tracking.shop.com", 65), ("ads.other.com", 45), ("ads.third.com", 45)] {
+                c.execute(ins, rusqlite::params![now - 9000, d, format!(r#"{{"kind":"auto","score":{s}}}"#)])?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(matches!(a.api.app.engine.load().decide("ads.tracking.shop.com").reason, addns_core::engine::Reason::Auto { .. }));
+    a.call(Method::POST, "/api/rules", Some(json!({"kind": "block", "domain": "ads.tracking.shop.com"}))).await;
+    a.call(Method::POST, "/api/ai/review", Some(json!({"domains": ["ads.other.com"]}))).await;
+    assert_eq!(a.api.app.ai.lookup("ads.other.com"), Some(true));
+
+    for d in ["ads.tracking.shop.com", "ads.other.com"] {
+        let (s, _, _) = a.call(Method::POST, "/api/auto/dismiss", Some(json!({"domain": d}))).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+
+    let (_, v, _) = a.call(Method::GET, "/api/auto", None).await;
+    let domains: Vec<_> = v.as_array().unwrap().iter().map(|r| r["domain"].as_str().unwrap().to_string()).collect();
+    assert_eq!(domains, ["ads.third.com"], "os dois saíram da lista");
+    let engine = a.api.app.engine.load();
+    assert_eq!(engine.decide("ads.tracking.shop.com").reason, addns_core::engine::Reason::None, "sem regra e sem Automático");
+    assert_eq!(a.api.app.ai.lookup("ads.other.com"), None, "a IA esquece o bloqueio");
+    let (_, rules, _) = a.call(Method::GET, "/api/rules", None).await;
+    assert!(rules.as_array().unwrap().iter().all(|r| r["domain"] != "ads.tracking.shop.com"));
+}

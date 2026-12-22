@@ -142,6 +142,7 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/clients/{ip}", put(config_routes::client_put).delete(config_routes::client_delete))
         .route("/api/settings", get(config_routes::settings).put(config_routes::settings_put))
         .route("/api/auto", get(config_routes::auto_list))
+        .route("/api/auto/dismiss", post(config_routes::auto_dismiss))
         .route("/api/categories", get(category_routes::categories).put(category_routes::categories_put))
         .route("/api/categories/schedules", put(category_routes::schedules_put))
         .route("/api/groups", get(category_routes::groups).put(category_routes::groups_put))

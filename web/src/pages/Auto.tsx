@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, type AiInfo, type AutoNow, type AutoRow, type Rule, type Settings } from '../api'
+import { api, type AiInfo, type AutoNow, type AutoRow, type Settings } from '../api'
 import { AiSeal, DomainActions, Empty, ErrorNote, PageHead, Pager, Seg, toast, useLoad, usePager } from '../components/ui'
 import { fmtAgo, fmtNum } from '../format'
 import { navigate } from '../router'
@@ -21,17 +21,6 @@ const NOW: Record<AutoNow, [string, string, string?]> = {
 const BLOCKED: AutoNow[] = ['manual_block', 'category', 'list', 'ai_block', 'auto']
 type Show = 'all' | 'blocked' | 'allowed'
 
-/** Deletes the rule you made for this domain (the closest one: a rule also covers subdomains). */
-async function removeRule(r: AutoRow) {
-  const kind = r.now === 'manual_block' ? 'block' : 'allow'
-  const rules = await api<Rule[]>('/rules')
-  const rule = rules
-    .filter((x) => x.kind === kind && (r.domain === x.domain || r.domain.endsWith(`.${x.domain}`)))
-    .sort((a, b) => b.domain.length - a.domain.length)[0]
-  if (!rule) throw new Error('Essa regra já não existe')
-  await api(`/rules/${rule.id}`, { method: 'DELETE' })
-  return rule
-}
 
 function Situation({ r, aiOn }: { r: AutoRow; aiOn: boolean }) {
   if ((r.now === 'ai_block' || r.now === 'ai_allow') && r.ai) return <AiSeal block={r.now === 'ai_block'} reason={r.ai.reason} category={r.ai.category} />
@@ -90,8 +79,9 @@ export function AutoPage() {
   const pager = usePager(shown, 'auto')
   const remove = async (r: AutoRow) => {
     try {
-      const rule = await removeRule(r)
-      toast(rule.domain === r.domain ? `Regra de ${r.domain} excluída` : `Regra de ${rule.domain} excluída (valia para ${r.domain})`)
+      await api('/auto/dismiss', { method: 'POST', body: { domain: r.domain } })
+      rows.setData((rows.data ?? []).filter((x) => x.domain !== r.domain))
+      toast(`${r.domain} saiu da lista e ficou sem bloqueio`)
       rows.reload()
     } catch (e) {
       toast((e as Error).message)
@@ -157,7 +147,7 @@ export function AutoPage() {
                       // Shows the new situation at once; the reload confirms it.
                       rows.setData((rows.data ?? []).map((x) => (x.domain === r.domain ? { ...x, now: kind === 'block' ? 'manual_block' : 'manual_allow' } : x)))
                       rows.reload()
-                    }} />{(r.now === 'manual_block' || r.now === 'manual_allow') && <button type="button" className="btn btn-sm btn-ghost" title="Excluir a sua regra" aria-label={`Excluir a regra de ${r.domain}`} onClick={() => remove(r)}>{Icons.trash}</button>}</div></td>
+                    }} /><button type="button" className="btn btn-sm btn-ghost" title="Tirar da lista e deixar sem bloqueio" aria-label={`Excluir ${r.domain} da lista`} onClick={() => remove(r)}>{Icons.trash}</button></div></td>
                   </tr>
                 )
               })}

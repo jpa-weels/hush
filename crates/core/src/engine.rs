@@ -60,6 +60,8 @@ pub struct EngineInput {
     pub rewrite: Vec<(String, String)>,
     /// Devices with their own alias list, replacing `rewrite` for them.
     pub rewrite_by_client: Vec<(String, Vec<(String, String)>)>,
+    /// Domains taken off the Automático by the user: the name heuristic leaves them alone.
+    pub auto_ignore: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -76,6 +78,7 @@ pub struct Engine {
     list_block: DomainMap<ListId>,
     neighbors: HashMap<String, usize>,
     auto: AutoConfig,
+    auto_ignore: std::collections::HashSet<String>,
 }
 
 impl Engine {
@@ -84,7 +87,7 @@ impl Engine {
     }
 
     pub fn build(input: EngineInput) -> Engine {
-        let mut e = Engine { auto: input.auto, ..Default::default() };
+        let mut e = Engine { auto: input.auto, auto_ignore: input.auto_ignore.iter().cloned().collect(), ..Default::default() };
         for d in &input.manual_allow {
             e.manual_allow.insert(d, ());
         }
@@ -158,7 +161,7 @@ impl Engine {
         if let Some(list) = self.list_block.lookup(domain) {
             return d(Action::Block, Reason::List { list });
         }
-        if self.auto.mode != AutoMode::Off {
+        if self.auto.mode != AutoMode::Off && !self.auto_ignore.contains(domain) {
             let neighbors = registrable(domain).and_then(|r| self.neighbors.get(&r).copied()).unwrap_or(0);
             let s = score(domain, neighbors);
             if s >= self.auto.threshold {

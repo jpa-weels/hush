@@ -326,6 +326,29 @@ pub fn situation(engine: &addns_core::engine::Engine, ai: &crate::ai::Ai, domain
     }
 }
 
+const AUTO_IGNORE: &str = "auto_ignore";
+
+#[derive(Deserialize)]
+pub struct Dismiss {
+    domain: String,
+}
+
+/// Takes a domain off the Automático list and leaves it unblocked: your rules for it,
+/// the AI verdict and the name heuristic all let it go. Lists and categories still apply.
+pub async fn auto_dismiss(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<Dismiss>) -> ApiResult<StatusCode> {
+    let domain = normalize(&b.domain).ok_or_else(|| bad("Domínio inválido"))?;
+    api.app.db.rule_delete_by_domain(RuleKind::Block, &domain).await?;
+    api.app.db.rule_delete_by_domain(RuleKind::Allow, &domain).await?;
+    crate::ai::forget(&api.app, &domain).await?;
+    let mut ignored = api.app.db.setting_get::<Vec<String>>(AUTO_IGNORE).await?.unwrap_or_default();
+    if !ignored.contains(&domain) {
+        ignored.push(domain);
+        api.app.db.setting_set(AUTO_IGNORE, &ignored).await?;
+    }
+    rebuild_engine(&api.app).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<AutoRow>>> {
     let since = now_ms() - 7 * 86_400_000;
     let mut rows = api
@@ -357,6 +380,8 @@ pub async fn auto_list(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResu
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })
         .await?;
+    let ignored: std::collections::HashSet<String> = api.app.db.setting_get::<Vec<String>>(AUTO_IGNORE).await?.unwrap_or_default().into_iter().collect();
+    rows.retain(|r| !ignored.contains(&r.domain));
     let engine = api.app.engine.load();
     for r in &mut rows {
         r.caught_now = caught_by_auto(&engine, &r.domain);

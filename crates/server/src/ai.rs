@@ -342,6 +342,10 @@ impl Ai {
         self.verdicts.write().unwrap_or_else(|e| e.into_inner()).insert(domain.to_string(), block);
     }
 
+    fn forget(&self, domain: &str) {
+        self.verdicts.write().unwrap_or_else(|e| e.into_inner()).remove(domain);
+    }
+
     fn forget_all(&self) {
         self.verdicts.write().unwrap_or_else(|e| e.into_inner()).clear();
     }
@@ -369,6 +373,14 @@ pub async fn load(state: &AppState) -> anyhow::Result<()> {
 pub async fn save_settings(state: &AppState, s: AiSettings) -> anyhow::Result<()> {
     state.db.setting_set("ai", &s).await?;
     state.ai.set_settings(s);
+    Ok(())
+}
+
+/// Erases one domain's verdict.
+pub async fn forget(state: &AppState, domain: &str) -> anyhow::Result<()> {
+    let d = domain.to_string();
+    state.db.call(move |c| c.execute("DELETE FROM ai_verdicts WHERE domain = ?1", [d])).await?;
+    state.ai.forget(domain);
     Ok(())
 }
 
