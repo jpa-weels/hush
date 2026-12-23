@@ -5,3 +5,4 @@ web/dist/
 .superpowers/
 deploy/config.toml
 target-win/
+target-linux/

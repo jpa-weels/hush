@@ -13,6 +13,10 @@ COPY crates ./crates
 COPY --from=web /src/web/dist ./web/dist
 RUN cargo build --release -p addns
 
+# Só o binário, para scripts/build-linux.sh (docker buildx build --target bin -o ...).
+FROM scratch AS bin
+COPY --from=build /src/target/release/addns /hush
+
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/addns /usr/local/bin/addns

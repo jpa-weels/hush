@@ -12,7 +12,7 @@ services:
     network_mode: host
     volumes:
       - addns-data:/var/lib/addns
-      # Para mudar portas: copie ../config.example.toml para deploy/config.toml,
+      # Para mudar portas: copie config.example.toml (nesta pasta) para config.toml,
       # edite e tire o # da linha abaixo.
       # - ./config.toml:/etc/addns/config.toml:ro
 
