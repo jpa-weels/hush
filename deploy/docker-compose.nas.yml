@@ -1,0 +1,18 @@
+# Para o NAS (Container Manager do Synology ou qualquer Linux): usa a imagem do Docker Hub,
+# sem compilar nada no servidor.
+# Para atualizar: baixe a imagem de novo e recrie o container. Os dados ficam no volume.
+services:
+  addns:
+    image: jeanweels/hush:latest
+    restart: always
+    # Rede host é obrigatória: sem ela o Docker troca o IP dos aparelhos pelo
+    # IP interno dele e todos aparecem como um aparelho só.
+    # O Hush usa direto as portas do servidor: 53 (UDP e TCP) para o DNS e 3000 para o painel.
+    network_mode: host
+    volumes:
+      - addns-data:/var/lib/addns
+      # Para mudar portas, monte um config.toml (modelo em config.example.toml):
+      # - ./config.toml:/etc/addns/config.toml:ro
+
+volumes:
+  addns-data:
