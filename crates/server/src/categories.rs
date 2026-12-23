@@ -42,7 +42,7 @@ const fn safe(id: &'static str, name: &'static str, hosts: &'static [&'static st
 const YOUTUBE_HOSTS: &[&str] = &["www.youtube.com", "m.youtube.com", "youtubei.googleapis.com", "youtube.googleapis.com", "www.youtube-nocookie.com"];
 
 pub const NSFW_LIST: (&str, &str) =
-    ("HaGeZi NSFW (conteúdo adulto)", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt");
+    ("HaGeZi NSFW (Conteúdo Adulto)", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt");
 
 // fbcdn.net, amazon.com and alicdn.com stay out on purpose: they also serve
 // Instagram/WhatsApp, Alexa/Kindle/Prime Video and other Alibaba services.

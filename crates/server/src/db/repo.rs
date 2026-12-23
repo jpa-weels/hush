@@ -73,7 +73,7 @@ fn is_unique_violation(e: &rusqlite::Error) -> bool {
 impl Db {
     pub async fn lists_all(&self) -> anyhow::Result<Vec<ListRow>> {
         self.call(|c| {
-            let mut st = c.prepare("SELECT id, name, url, enabled, rule_count, last_updated, last_error FROM lists ORDER BY id")?;
+            let mut st = c.prepare("SELECT id, name, url, enabled, rule_count, last_updated, last_error FROM lists ORDER BY position, id")?;
             let rows = st.query_map([], |r| {
                 Ok(ListRow {
                     id: r.get(0)?,

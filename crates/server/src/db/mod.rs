@@ -116,6 +116,47 @@ AND (SELECT group_concat(kind || ' ' || addr, ',') FROM (SELECT kind, addr FROM 
 "#, r#"
 -- 8: devices by MAC. `key` is where the device's name and rules live: its IP, or "mac:<mac>" while away.
 CREATE TABLE IF NOT EXISTS client_macs (mac TEXT PRIMARY KEY, key TEXT NOT NULL, hostname TEXT, tried_ms INTEGER NOT NULL DEFAULT 0);
+"#, r#"
+-- 9: new default lists, in a fixed order. OISD small and StevenBlack leave; the others get the new
+-- names; the bypass, native-tracker and NSFW lists join (only bypass starts on). A list already
+-- there keeps its on/off; lists the user added go after the defaults, in the order they were added.
+-- The table is rebuilt (same ids, so the downloaded files still match) to add `position`
+-- in a way that can run again on a database that already has it.
+CREATE TABLE lists_v9 (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    rule_count INTEGER NOT NULL DEFAULT 0,
+    last_updated INTEGER,
+    last_error TEXT,
+    position INTEGER NOT NULL DEFAULT 1000
+);
+INSERT INTO lists_v9 (id, name, url, enabled, rule_count, last_updated, last_error)
+    SELECT id, name, url, enabled, rule_count, last_updated, last_error FROM lists;
+DROP TABLE lists;
+ALTER TABLE lists_v9 RENAME TO lists;
+DELETE FROM lists WHERE url IN ('https://small.oisd.nl/', 'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts');
+CREATE TEMP TABLE new_defaults (position INTEGER, name TEXT, url TEXT, enabled INTEGER);
+INSERT INTO new_defaults VALUES
+    (1, 'AdGuard DNS filter', 'https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt', 1),
+    (2, 'HaGeZi Pro', 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt', 1),
+    (3, 'HaGeZi Blocklist', 'https://raw.githubusercontent.com/ph00lt0/blocklist/master/blocklist.txt', 1),
+    (4, 'HaGeZi Popupads', 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/popupads.txt', 1),
+    (5, 'HaGeZi Bypass (Impede que burlem DNS!)', 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/doh-vpn-proxy-bypass.txt', 1),
+    (6, 'HaGeZi Rastreadores Windows', 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.winoffice.txt', 0),
+    (7, 'HaGeZi Rastreadores Amazon', 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.amazon.txt', 0),
+    (8, 'HaGeZi Rastreadores Apple', 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.apple.txt', 0),
+    (9, 'HaGeZi NSFW (Conteúdo Adulto)', 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt', 0);
+UPDATE lists SET
+    name = (SELECT d.name FROM new_defaults d WHERE d.url = lists.url),
+    position = (SELECT d.position FROM new_defaults d WHERE d.url = lists.url)
+WHERE url IN (SELECT url FROM new_defaults);
+INSERT INTO lists (name, url, enabled, position)
+SELECT d.name, d.url, d.enabled, d.position FROM new_defaults d
+WHERE NOT EXISTS (SELECT 1 FROM lists l WHERE l.url = d.url)
+ORDER BY d.position;
+DROP TABLE new_defaults;
 "#];
 
 impl Db {

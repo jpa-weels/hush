@@ -44,12 +44,62 @@ async fn migrations_and_seed() {
     let (_d, db) = open().await;
     let ups: Vec<_> = db.upstreams_all().await.unwrap().into_iter().map(|u| (u.name, u.kind, u.addr)).collect();
     assert_eq!(ups, doh_defaults());
-    let lists = db.lists_all().await.unwrap();
-    assert_eq!(lists.len(), 6);
-    assert_eq!(lists.iter().filter(|l| l.enabled).count(), 5);
-    for url in [PRO, POPUP, PH00LT0] {
-        assert!(lists.iter().any(|l| l.url == url && l.enabled), "{url}");
+    let lists: Vec<_> = db.lists_all().await.unwrap().into_iter().map(|l| (l.name, l.url, l.enabled)).collect();
+    let want: Vec<(String, String, bool)> = DEFAULT_LISTS.iter().map(|(n, u, e)| (n.to_string(), u.to_string(), *e)).collect();
+    assert_eq!(lists, want);
+}
+
+const HZ: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/";
+const DEFAULT_LISTS: &[(&str, &str, bool)] = &[
+    ("AdGuard DNS filter", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt", true),
+    ("HaGeZi Pro", PRO, true),
+    ("HaGeZi Blocklist", PH00LT0, true),
+    ("HaGeZi Popupads", POPUP, true),
+    ("HaGeZi Bypass (Impede que burlem DNS!)", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/doh-vpn-proxy-bypass.txt", true),
+    ("HaGeZi Rastreadores Windows", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.winoffice.txt", false),
+    ("HaGeZi Rastreadores Amazon", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.amazon.txt", false),
+    ("HaGeZi Rastreadores Apple", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.apple.txt", false),
+    ("HaGeZi NSFW (Conteúdo Adulto)", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt", false),
+];
+
+#[tokio::test]
+async fn existing_install_gets_new_default_lists_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("addns.db");
+    {
+        // A version-8 database: the old six defaults, Pop-up Ads turned off by the user,
+        // a list the user added, and the NSFW list already turned on from Categorias.
+        let db = Db::open(&p).await.unwrap();
+        let raw = db.raw();
+        let c = raw.lock().unwrap();
+        c.execute_batch(&format!(
+            "DROP TABLE lists;
+             CREATE TABLE lists (id INTEGER PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+                 rule_count INTEGER NOT NULL DEFAULT 0, last_updated INTEGER, last_error TEXT);
+             INSERT INTO lists (name, url, enabled) VALUES
+                 ('AdGuard DNS filter', 'https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt', 1),
+                 ('OISD small', 'https://small.oisd.nl/', 1),
+                 ('StevenBlack hosts', 'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts', 0),
+                 ('Minha lista', 'http://example.com/minha.txt', 1),
+                 ('HaGeZi Pro', '{PRO}', 1),
+                 ('HaGeZi Pop-up Ads', '{POPUP}', 0),
+                 ('ph00lt0 blocklist', '{PH00LT0}', 1),
+                 ('HaGeZi NSFW (conteúdo adulto)', '{HZ}nsfw.txt', 1);
+             PRAGMA user_version = 8;"
+        ))
+        .unwrap();
     }
+    let db = Db::open(&p).await.unwrap();
+    let lists: Vec<_> = db.lists_all().await.unwrap().into_iter().map(|l| (l.name, l.url, l.enabled)).collect();
+    let mut want: Vec<(String, String, bool)> = DEFAULT_LISTS.iter().map(|(n, u, e)| (n.to_string(), u.to_string(), *e)).collect();
+    want[3].2 = false; // Popupads stays off, as the user left it
+    want[8].2 = true; // NSFW stays on
+    want.push(("Minha lista".into(), "http://example.com/minha.txt".into(), true));
+    assert_eq!(lists, want, "OISD e StevenBlack saem, as novas entram na ordem e a do usuário vai para o fim");
+
+    // a list added later goes after everything
+    db.list_insert("Outra", "http://example.com/outra.txt").await.unwrap();
+    assert_eq!(db.lists_all().await.unwrap().last().unwrap().name, "Outra");
 }
 
 const PRO: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt";
@@ -70,7 +120,7 @@ async fn existing_install_gets_new_lists_once() {
     }
     let db = Db::open(&p).await.unwrap();
     let lists = db.lists_all().await.unwrap();
-    assert_eq!(lists.len(), 6);
+    assert_eq!(lists.len(), 9);
     let pro: Vec<_> = lists.iter().filter(|l| l.url == PRO).collect();
     assert_eq!(pro.len(), 1);
     assert!(!pro[0].enabled, "não mexe numa lista que o usuário já tinha");
@@ -83,7 +133,7 @@ async fn reopen_does_not_reseed() {
     let p = dir.path().join("addns.db");
     drop(Db::open(&p).await.unwrap());
     let db = Db::open(&p).await.unwrap();
-    assert_eq!(db.lists_all().await.unwrap().len(), 6);
+    assert_eq!(db.lists_all().await.unwrap().len(), DEFAULT_LISTS.len());
 }
 
 #[tokio::test]
@@ -172,7 +222,7 @@ async fn database_from_tor_branch_still_gets_client_hidden() {
     let db = Db::open(&path).await.unwrap();
     db.client_hide("192.168.0.6").await.unwrap();
     let v: i64 = db.call(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).await.unwrap();
-    assert_eq!(v, 8, "chega à última versão");
+    assert_eq!(v, 9, "chega à última versão");
 }
 
 fn doh_defaults() -> Vec<(String, addns::upstream::UpstreamKind, String)> {
