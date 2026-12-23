@@ -123,7 +123,10 @@ pub fn main() {
         Ok(r) => r,
         Err(e) => {
             tracing::error!("{e:#}");
-            let hint = if format!("{e:#}").contains("53") {
+            let text = format!("{e:#}");
+            let hint = if text.contains("painel") {
+                "\n\nOutros programas usam essa porta e as seguintes. Feche algum deles, ou mude a porta na linha http_listen do config.toml, na pasta do Hush.exe."
+            } else if text.contains("53") {
                 "\n\nTalvez outro programa já use a porta 53 (outro DNS, Docker ou o próprio Hush já aberto)."
             } else {
                 ""
@@ -166,6 +169,16 @@ pub fn main() {
     };
     let mut items = Items { tray, toggle, paused_shown: false };
     items.refresh(&running);
+
+    if let Some(old) = running.panel_moved_from {
+        message(
+            &format!(
+                "A porta {old} já estava em uso por outro programa, então o painel agora abre em:\n\n{}\n\nEsse endereço fica guardado no config.toml, na pasta do Hush.exe, e também aparece no menu do ícone.",
+                running.panel_url
+            ),
+            false,
+        );
+    }
 
     // First run: there is no login yet, so open the panel and show the code.
     if let Some(code) = running.api.setup_code() {

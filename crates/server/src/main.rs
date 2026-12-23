@@ -16,6 +16,8 @@ use addns::upstream::FallbackForwarder;
 mod tray;
 
 const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(2);
+/// How many ports after the configured one the panel tries when that one is taken.
+const PANEL_PORT_TRIES: u16 = 20;
 
 fn config_path() -> PathBuf {
     let args: Vec<String> = std::env::args().collect();
@@ -33,6 +35,8 @@ pub struct Running {
     pub api: Arc<ApiState>,
     /// Address a browser can open, e.g. http://192.168.0.20:3000.
     pub panel_url: String,
+    /// The port asked for, when it was taken and the panel went to another one.
+    pub panel_moved_from: Option<u16>,
 }
 
 #[cfg(not(windows))]
@@ -73,10 +77,18 @@ pub async fn start() -> anyhow::Result<Running> {
     addns::updater::spawn_scheduler(state.clone());
 
     let api = ApiState::new(state.clone()).await?;
-    let listener = tokio::net::TcpListener::bind(config.http_listen)
+    let (listener, http_listen) = addns::config::bind_panel(config.http_listen, PANEL_PORT_TRIES)
         .await
         .map_err(|e| anyhow::anyhow!("Não consegui abrir o painel em {}: {e}", config.http_listen))?;
-    let panel_url = addns::config::panel_url(config.http_listen, addns::config::lan_ip());
+    let panel_moved_from = (http_listen != config.http_listen).then_some(config.http_listen.port());
+    if let Some(old) = panel_moved_from {
+        tracing::warn!("A porta {old} já estava em uso; o painel foi para a porta {}", http_listen.port());
+        // Next start goes straight to the same port, so the address does not keep changing.
+        if let Err(e) = addns::config::save_http_listen(&config_path(), http_listen) {
+            tracing::warn!("Não consegui guardar a porta nova no config.toml: {e}");
+        }
+    }
+    let panel_url = addns::config::panel_url(http_listen, addns::config::lan_ip());
     tracing::info!("Painel em {panel_url}");
     let app = addns::api::router(api.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
     tokio::spawn(async move {
@@ -88,7 +100,7 @@ pub async fn start() -> anyhow::Result<Running> {
     addns::ai::spawn_worker(state.clone());
     addns::categories::spawn_ticker(state.clone());
     addns::devices::spawn(state.clone());
-    Ok(Running { state, api, panel_url })
+    Ok(Running { state, api, panel_url, panel_moved_from })
 }
 
 fn spawn_retention(state: Arc<AppState>) {
