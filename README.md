@@ -131,7 +131,7 @@ O binário fica em `target/release/addns`.
 
 ## Versões e publicação
 
-A versão fica em `Cargo.toml`, em `[workspace.package] version`. Ela vira a tag do Git (`v0.1.0`) e a tag da imagem Docker (`0.1.0`, além de `latest`).
+A versão fica em `Cargo.toml`, em `[workspace.package] version`. Ela vira a tag do Git (`v0.1.0`).
 
 Para lançar uma versão nova:
 
@@ -141,12 +141,7 @@ Para lançar uma versão nova:
    ./scripts/build-windows.sh
    ./scripts/build-linux.sh        # opcional
    ```
-3. Publique a imagem Docker para Intel/AMD e ARM:
-   ```sh
-   docker login
-   PLATFORMS=linux/amd64,linux/arm64 ./scripts/publish-docker.sh
-   ```
-4. Crie a tag e a Release no GitHub com o `Hush.exe` (e os binários Linux, se gerados):
+3. Crie a tag e a Release no GitHub com o `Hush.exe` (e os binários Linux, se gerados):
    ```sh
    gh auth login                   # uma vez
    ./scripts/release.sh
