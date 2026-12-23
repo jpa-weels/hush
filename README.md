@@ -4,13 +4,13 @@
 
 <h1 align="center">Hush</h1>
 
-<p align="center">Bloqueador de anúncios e rastreadores por DNS para a casa toda, com painel web.</p>
+<p align="center">Bloqueador de anúncios e rastreadores por DNS para a casa toda, com painel web feito em Rust.</p>
 
 <p align="center">
   <img src="docs/img/painel.png" alt="Dashboard do Hush: consultas, bloqueios, gráfico por hora, domínios mais bloqueados e aparelhos">
 </p>
 
-Aponte o DNS do roteador para o computador ou servidor onde o Hush roda. Todos os aparelhos da rede ficam protegidos (celulares, TVs, videogames e computadores) sem instalar nada neles. É um programa só: servidor DNS, painel e métricas juntos.
+Aponte o DNS do roteador para o computador ou servidor onde o Hush roda. Todos os aparelhos da rede ficam protegidos (celulares, TVs, videogames e computadores) sem instalar nada neles. É um programa só: servidor DNS, painel e métricas juntos. Bloqueio de anuncios no Prime Video, Netflix, Disney+, fica mais facil com o Hush.
 
 - **Windows:** baixe o `Hush.exe` em [Releases](../../releases/latest). Ele fica na bandeja, perto do relógio.
 - **Servidor ou NAS:** use a imagem Docker [`jeanweels/hush`](https://hub.docker.com/r/jeanweels/hush), para Intel/AMD e ARM.
