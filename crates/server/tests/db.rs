@@ -52,8 +52,8 @@ async fn migrations_and_seed() {
 const HZ: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/";
 const DEFAULT_LISTS: &[(&str, &str, bool)] = &[
     ("AdGuard DNS filter", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt", true),
+    ("ph00lt0 Blocklist", PH00LT0, true),
     ("HaGeZi Pro", PRO, true),
-    ("HaGeZi Blocklist", PH00LT0, true),
     ("HaGeZi Popupads", POPUP, true),
     ("HaGeZi Bypass (Impede que burlem DNS!)", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/doh-vpn-proxy-bypass.txt", true),
     ("HaGeZi Rastreadores Windows", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.winoffice.txt", false),
@@ -222,7 +222,7 @@ async fn database_from_tor_branch_still_gets_client_hidden() {
     let db = Db::open(&path).await.unwrap();
     db.client_hide("192.168.0.6").await.unwrap();
     let v: i64 = db.call(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).await.unwrap();
-    assert_eq!(v, 9, "chega à última versão");
+    assert_eq!(v, 10, "chega à última versão");
 }
 
 fn doh_defaults() -> Vec<(String, addns::upstream::UpstreamKind, String)> {

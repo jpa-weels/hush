@@ -157,6 +157,12 @@ SELECT d.name, d.url, d.enabled, d.position FROM new_defaults d
 WHERE NOT EXISTS (SELECT 1 FROM lists l WHERE l.url = d.url)
 ORDER BY d.position;
 DROP TABLE new_defaults;
+"#, r#"
+-- 10: the ph00lt0 list keeps its author's name and moves above HaGeZi Pro.
+UPDATE lists SET name = 'ph00lt0 Blocklist', position = 2
+WHERE url = 'https://raw.githubusercontent.com/ph00lt0/blocklist/master/blocklist.txt';
+UPDATE lists SET position = 3
+WHERE url = 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt';
 "#];
 
 impl Db {
