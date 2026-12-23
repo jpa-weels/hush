@@ -121,8 +121,9 @@ export type AutoNow = 'manual_block' | 'category' | 'manual_allow' | 'list' | 'l
 export interface AiSpent { requests: number; input_tokens: number; cached_tokens: number; output_tokens: number; usd: number }
 export interface AiInfo {
   enabled: boolean; model: string; key_set: boolean; key_hint: string | null; verdicts: number; pending: number; last_error: string | null
-  /** R$ per US$, as the person typed it. */
+  /** R$ per US$ (commercial quote the server fetches) and when it was fetched. */
   usd_brl: number | null
+  usd_brl_at: number | null
   usage: { day: AiSpent; month: AiSpent; total: AiSpent; unpriced: string[] }
 }
 

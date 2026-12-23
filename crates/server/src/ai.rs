@@ -647,3 +647,65 @@ pub async fn spending(state: &AppState) -> anyhow::Result<Spending> {
     out.unpriced.sort();
     Ok(out)
 }
+
+/// Commercial dollar quote (no key needed). Only "USD-BRL" goes out, nothing about the house.
+const USD_BRL_URL: &str = "https://economia.awesomeapi.com.br/json/last/USD-BRL";
+const USD_BRL_KEY: &str = "usd_brl";
+const USD_BRL_EVERY: Duration = Duration::from_secs(6 * 3600);
+
+/// R$ per US$ and when it was fetched.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct UsdBrl {
+    pub rate: f64,
+    pub ts_ms: i64,
+}
+
+/// The selling price ("ask") of the quote.
+pub fn parse_usd_brl(body: &Value) -> Option<f64> {
+    let ask = &body["USDBRL"]["ask"];
+    let rate = ask.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| ask.as_f64())?;
+    (rate.is_finite() && rate > 0.0 && rate < 1000.0).then_some(rate)
+}
+
+pub async fn save_usd_brl(state: &AppState, rate: f64, ts_ms: i64) -> anyhow::Result<()> {
+    state.db.setting_set(USD_BRL_KEY, &UsdBrl { rate, ts_ms }).await
+}
+
+pub async fn usd_brl(state: &AppState) -> anyhow::Result<Option<UsdBrl>> {
+    state.db.setting_get(USD_BRL_KEY).await
+}
+
+async fn fetch_usd_brl() -> anyhow::Result<f64> {
+    let resp = reqwest::Client::builder().timeout(Duration::from_secs(15)).build()?.get(USD_BRL_URL).send().await?;
+    let status = resp.status();
+    if !status.is_success() {
+        anyhow::bail!("a cotação respondeu {status}");
+    }
+    parse_usd_brl(&serde_json::from_slice::<Value>(&resp.bytes().await?)?).ok_or_else(|| anyhow::anyhow!("cotação fora do formato"))
+}
+
+/// Keeps the dollar rate fresh while there is an OpenAI key: on start and every 6 hours.
+/// A failure keeps the last rate.
+pub fn spawn_usd_brl(state: Arc<AppState>) {
+    tokio::spawn(async move {
+        loop {
+            if !state.ai.settings().api_key.trim().is_empty() {
+                let stale = match usd_brl(&state).await {
+                    Ok(Some(q)) => now_ms() - q.ts_ms >= USD_BRL_EVERY.as_millis() as i64,
+                    _ => true,
+                };
+                if stale {
+                    match fetch_usd_brl().await {
+                        Ok(rate) => {
+                            if let Err(e) = save_usd_brl(&state, rate, now_ms()).await {
+                                tracing::warn!("não consegui guardar a cotação do dólar: {e:#}");
+                            }
+                        }
+                        Err(e) => tracing::warn!("não consegui buscar a cotação do dólar: {e:#}"),
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(600)).await;
+        }
+    });
+}

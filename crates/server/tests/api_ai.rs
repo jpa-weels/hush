@@ -57,7 +57,7 @@ async fn spending_is_counted_and_shown_with_the_dollar_rate() {
     let a = ready().await;
     let (_, v, _) = a.call(Method::GET, "/api/ai", None).await;
     assert_eq!(v["usage"]["total"]["requests"], 0);
-    assert!(v["usd_brl"].is_null(), "sem cotação até a pessoa informar");
+    assert!(v["usd_brl"].is_null(), "sem cotação até o servidor buscar");
 
     let (s, _, _) = a.call(Method::POST, "/api/ai/review", Some(json!({"domains": ["ads.um.com", "dois.com"]}))).await;
     assert_eq!(s, StatusCode::OK);
@@ -70,18 +70,19 @@ async fn spending_is_counted_and_shown_with_the_dollar_rate() {
     }
     assert_eq!(v["usage"]["unpriced"], json!([]));
 
-    // the rate is saved with the AI settings and the key stays
-    let (s, _, _) = a.call(Method::PUT, "/api/ai", Some(json!({"enabled": true, "model": "gpt-6-luna", "usd_brl": 5.42}))).await;
-    assert_eq!(s, StatusCode::NO_CONTENT);
+    // the rate the server fetched shows up, with when it was fetched
+    addns::ai::save_usd_brl(&a.api.app, 5.6463, 1_798_059_829_000).await.unwrap();
     let (_, v, _) = a.call(Method::GET, "/api/ai", None).await;
-    assert_eq!(v["usd_brl"], 5.42);
-    assert_eq!(v["key_set"], true);
-    // saving without the field keeps it
-    a.call(Method::PUT, "/api/ai", Some(json!({"enabled": false, "model": "gpt-6-luna"}))).await;
-    let (_, v, _) = a.call(Method::GET, "/api/ai", None).await;
-    assert_eq!(v["usd_brl"], 5.42);
-    let (s, _, _) = a.call(Method::PUT, "/api/ai", Some(json!({"enabled": false, "model": "gpt-6-luna", "usd_brl": -1}))).await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert_eq!(v["usd_brl"], 5.6463);
+    assert_eq!(v["usd_brl_at"], 1_798_059_829_000i64);
+}
+
+#[test]
+fn dollar_rate_is_read_from_the_quote() {
+    let body = json!({"USDBRL": {"code": "USD", "codein": "BRL", "bid": "5.6458", "ask": "5.6463", "create_date": "2026-12-23 18:03:49"}});
+    assert_eq!(addns::ai::parse_usd_brl(&body), Some(5.6463), "usa o valor de venda");
+    assert_eq!(addns::ai::parse_usd_brl(&json!({"USDBRL": {"ask": "0"}})), None);
+    assert_eq!(addns::ai::parse_usd_brl(&json!({"status": 404})), None);
 }
 
 #[tokio::test]

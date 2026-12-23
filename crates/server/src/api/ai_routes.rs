@@ -29,12 +29,9 @@ fn key_hint(key: &str) -> Option<String> {
     Some(format!("{}…{tail}", k.chars().take(3).collect::<String>()))
 }
 
-/// Dollar rate the person typed, to show the cost in reais.
-const USD_BRL: &str = "ai_usd_brl";
-
 pub async fn ai_get(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Value>> {
     let s = api.app.ai.settings();
-    let usd_brl: Option<f64> = api.app.db.setting_get(USD_BRL).await?;
+    let quote = ai::usd_brl(&api.app).await?;
     Ok(Json(json!({
         "enabled": s.enabled,
         "model": s.model,
@@ -43,7 +40,8 @@ pub async fn ai_get(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<
         "verdicts": api.app.ai.verdict_count(),
         "pending": api.app.ai.pending_len(),
         "last_error": api.app.ai.last_error(),
-        "usd_brl": usd_brl,
+        "usd_brl": quote.map(|q| q.rate),
+        "usd_brl_at": quote.map(|q| q.ts_ms),
         "usage": ai::spending(&api.app).await?,
     })))
 }
@@ -54,8 +52,6 @@ pub struct AiPut {
     model: String,
     /// Missing: keep the saved key. Empty: remove it.
     api_key: Option<String>,
-    /// R$ per US$. Missing: keep the saved one.
-    usd_brl: Option<f64>,
 }
 
 pub async fn ai_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<AiPut>) -> ApiResult<StatusCode> {
@@ -63,17 +59,9 @@ pub async fn ai_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json
     if model.is_empty() {
         return Err(bad("Escolha um modelo"));
     }
-    if let Some(rate) = b.usd_brl {
-        if !(rate.is_finite() && rate > 0.0 && rate < 1000.0) {
-            return Err(bad("Cotação do dólar inválida"));
-        }
-    }
     let current = api.app.ai.settings();
     let api_key = b.api_key.map(|k| k.trim().to_string()).unwrap_or_else(|| current.api_key.clone());
     ai::save_settings(&api.app, AiSettings { enabled: b.enabled, api_key, model }).await?;
-    if let Some(rate) = b.usd_brl {
-        api.app.db.setting_set(USD_BRL, &rate).await?;
-    }
     Ok(StatusCode::NO_CONTENT)
 }
 

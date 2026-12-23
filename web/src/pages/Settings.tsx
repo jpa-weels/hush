@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type AiInfo, type AiSpent, type Settings } from '../api'
-import { fmtNum } from '../format'
+import { fmtDateTime, fmtNum } from '../format'
 import { ErrorNote, PageHead, Seg, Switch, toast, useLoad } from '../components/ui'
 import { Icons } from '../icons'
 import { PasswordInput } from './Auth'
+
+type Tab = 'security' | 'history' | 'ai' | 'backup'
+const TABS: [Tab, string][] = [['security', 'Segurança'], ['history', 'Histórico'], ['ai', 'Análise por IA'], ['backup', 'Backup']]
+/** A tab with a single card: not stretched across the whole page. */
+const ONE: React.CSSProperties = { maxWidth: 760 }
 
 const TIMEZONES: [number, string][] = [
   [-120, 'Fernando de Noronha (UTC-2)'],
@@ -20,6 +25,7 @@ export function SettingsPage() {
   const [saveError, setSaveError] = useState<string | null>(null)
   /** The AI card hands its own save here, so the Salvar at the top saves it too. */
   const saveAi = useRef<(() => Promise<boolean>) | null>(null)
+  const [tab, setTab] = useState<Tab>('security')
 
   useEffect(() => {
     if (data) {
@@ -57,10 +63,13 @@ export function SettingsPage() {
   return (
     <>
       <PageHead title="Ajustes do" accent="servidor" lede="Ajustes do servidor. O padrão já serve para a maioria das casas.">
+        <Seg label="Aba" value={tab} onChange={setTab} options={TABS} />
         <button className="btn btn-solid" onClick={save}>{Icons.check}Salvar</button>
       </PageHead>
       <ErrorNote error={saveError} />
-      <div className="grid grid-2 appear" style={{ marginTop: saveError ? 14 : 0 }}>
+      {/* every tab stays mounted, so what was typed in one survives a visit to another */}
+      <div className="grid grid-2 appear" hidden={tab !== 'security'} style={{ marginTop: saveError ? 14 : 0 }}>
+        <PasswordCard />
         <div className="card stack">
           <h2 className="section">Bloqueio</h2>
           <div className="field">
@@ -80,6 +89,20 @@ export function SettingsPage() {
             <span className="hint">O bloqueio e a liberação por horário seguem este relógio.</span>
           </div>
         </div>
+        <div className="card stack">
+          <h2 className="section">Segurança</h2>
+          <div className="field">
+            <label htmlFor="nets">Faixas de IP que podem usar o DNS</label>
+            <textarea id="nets" className="input" style={{ height: 150, padding: 10, fontFamily: 'ui-monospace, monospace', fontSize: 12.5 }} value={nets} onChange={(e) => setNets(e.target.value)} />
+            <span className="hint">Uma por linha. O padrão cobre só a rede da casa, para ninguém de fora usar seu servidor.</span>
+          </div>
+          <div className="field">
+            <label htmlFor="rl">Limite por aparelho (consultas a cada 10 segundos)</label>
+            <input id="rl" className="input num" type="number" min={1} value={s.rate_limit} onChange={(e) => setS({ ...s, rate_limit: num(e.target.value) })} />
+          </div>
+        </div>
+      </div>
+      <div className="appear" hidden={tab !== 'history'} style={ONE}>
         <div className="card stack">
           <h2 className="section">Histórico</h2>
           <div className="field">
@@ -101,20 +124,11 @@ export function SettingsPage() {
             <span className="hint">Apaga as consultas guardadas e os números da Dashboard. Regras, listas e aparelhos continuam.</span>
           </div>
         </div>
-        <div className="card stack">
-          <h2 className="section">Segurança</h2>
-          <div className="field">
-            <label htmlFor="nets">Faixas de IP que podem usar o DNS</label>
-            <textarea id="nets" className="input" style={{ height: 150, padding: 10, fontFamily: 'ui-monospace, monospace', fontSize: 12.5 }} value={nets} onChange={(e) => setNets(e.target.value)} />
-            <span className="hint">Uma por linha. O padrão cobre só a rede da casa, para ninguém de fora usar seu servidor.</span>
-          </div>
-          <div className="field">
-            <label htmlFor="rl">Limite por aparelho (consultas a cada 10 segundos)</label>
-            <input id="rl" className="input num" type="number" min={1} value={s.rate_limit} onChange={(e) => setS({ ...s, rate_limit: num(e.target.value) })} />
-          </div>
-        </div>
+      </div>
+      <div className="appear" hidden={tab !== 'ai'} style={ONE}>
         <AiCard saveRef={saveAi} />
-        <PasswordCard />
+      </div>
+      <div className="appear" hidden={tab !== 'backup'} style={ONE}>
         <BackupCard />
       </div>
     </>
@@ -178,7 +192,6 @@ function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<bo
   const [enabled, setEnabled] = useState(false)
   const [model, setModel] = useState('')
   const [key, setKey] = useState('')
-  const [rate, setRate] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [modelsNote, setModelsNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -198,24 +211,14 @@ function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<bo
     if (!info.data) return
     setEnabled(info.data.enabled)
     setModel(info.data.model)
-    setRate(info.data.usd_brl == null ? '' : String(info.data.usd_brl).replace('.', ','))
     if (info.data.key_set) loadModels()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.data])
 
-  /** Saves key, model and dollar rate. Returns false (and shows why) when it fails. */
+  /** Saves key and model. Returns false (and shows why) when it fails. */
   const save = async (on = enabled): Promise<boolean> => {
     const body: Record<string, unknown> = { enabled: on, model }
     if (key.trim()) body.api_key = key.trim()
-    const r = rate.trim().replace(',', '.')
-    if (r) {
-      const n = Number(r)
-      if (!(n > 0)) {
-        setErr('Cotação do dólar inválida. Use, por exemplo, 5,40')
-        return false
-      }
-      body.usd_brl = n
-    }
     try {
       await api('/ai', { method: 'PUT', body })
       setErr(null)
@@ -299,11 +302,6 @@ function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<bo
         </p>
       )}
       {d && <Spending info={d} rate={d.usd_brl} />}
-      <div className="field">
-        <label htmlFor="ai-rate">Cotação do dólar (R$)</label>
-        <input id="ai-rate" className="input num" inputMode="decimal" placeholder="5,40" value={rate} onChange={(e) => setRate(e.target.value)} style={{ maxWidth: 140 }} />
-        <span className="hint">A OpenAI cobra em dólar. Com a cotação, o gasto aparece em reais.</span>
-      </div>
     </form>
   )
 }
@@ -335,7 +333,10 @@ function Spending({ info, rate }: { info: AiInfo; rate: number | null }) {
         </table>
       </div>
       <span className="hint">
-        Calculado pelo preço de tabela da OpenAI.{!rate && ' Valor em dólar: informe a cotação abaixo para ver em reais.'}
+        Calculado pelo preço de tabela da OpenAI, que cobra em dólar.{' '}
+        {rate && info.usd_brl_at
+          ? `Dólar a ${brl.format(rate)}, cotação de ${fmtDateTime(info.usd_brl_at)}, atualizada sozinha.`
+          : 'Valor em dólar até o Hush conseguir buscar a cotação do dia (precisa da chave salva).'}
         {u.unpriced.length > 0 && ` Sem preço conhecido, fora do valor: ${u.unpriced.join(', ')}.`}
       </span>
     </div>
