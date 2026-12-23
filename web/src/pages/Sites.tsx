@@ -9,11 +9,11 @@ import { Icons } from '../icons'
 type Range = '24h' | '7d' | '30d'
 
 export function SitesPage() {
-  const [tab, setTab] = useState<'history' | 'record'>('history')
+  const [tab, setTab] = useState<'history' | 'record'>('record')
   return (
     <>
       <PageHead title="O que um site" accent="carrega por trás" lede="Escolha um site e veja todos os domínios que o aparelho usou ao abri-lo.">
-        <Seg label="Modo" value={tab} onChange={setTab} options={[['history', 'Pelo histórico'], ['record', 'Gravar agora']]} />
+        <Seg label="Modo" value={tab} onChange={setTab} options={[['record', 'Por Gravação'], ['history', 'Pelo histórico']]} />
       </PageHead>
       <div className="notice notice-warn" style={{ marginBottom: 18 }}>
         {Icons.warn}

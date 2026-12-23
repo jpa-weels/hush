@@ -122,9 +122,67 @@ pub fn blocks(category: Category, source: Source) -> bool {
     }
 }
 
+/// Tokens one request used, as the OpenAI reports them. `cached` is part of `input`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    pub input: u64,
+    pub cached: u64,
+    pub output: u64,
+}
+
+/// What one request to the model brought back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    pub verdicts: Vec<Classified>,
+    pub usage: Usage,
+}
+
 #[async_trait]
 pub trait Classifier: Send + Sync {
-    async fn classify(&self, model: &str, key: &str, domains: &[String]) -> anyhow::Result<Vec<Classified>>;
+    async fn classify(&self, model: &str, key: &str, domains: &[String]) -> anyhow::Result<Reply>;
+}
+
+/// US$ per million tokens: input, cached input, output (Standard tier, short context).
+/// From developers.openai.com/api/docs/pricing, December 2026.
+const PRICES: &[(&str, f64, f64, f64)] = &[
+    ("gpt-6-luna", 0.10, 0.01, 0.50),
+    ("gpt-6-sol", 2.00, 0.20, 10.00),
+    ("gpt-6-astra", 10.00, 1.00, 50.00),
+    ("gpt-6.1-terra", 1.00, 0.05, 5.00),
+    ("gpt-6.1-sol", 2.00, 0.10, 10.00),
+    ("gpt-6.2-sol", 2.00, 0.10, 10.00),
+    ("gpt-6.2-astra", 8.00, 0.40, 40.00),
+    ("gpt-6.3-astra", 8.00, 0.40, 40.00),
+    ("gpt-5.6-luna", 0.20, 0.02, 1.20),
+    ("gpt-5.6-terra", 2.00, 0.20, 12.00),
+    ("gpt-5.6-sol", 5.00, 0.50, 30.00),
+    ("gpt-5.5", 5.00, 0.50, 30.00),
+    ("gpt-5.4", 2.50, 0.25, 15.00),
+    ("gpt-5.4-mini", 0.75, 0.075, 4.50),
+    ("gpt-5.4-nano", 0.20, 0.02, 1.25),
+    ("gpt-5.2", 1.75, 0.175, 14.00),
+    ("gpt-5.1", 1.25, 0.125, 10.00),
+    ("gpt-4.1", 2.00, 0.50, 8.00),
+    ("gpt-4.1-mini", 0.40, 0.10, 1.60),
+    ("gpt-4o", 2.50, 1.25, 10.00),
+    ("gpt-4o-mini", 0.15, 0.075, 0.60),
+];
+
+/// Price of a model, also for dated versions ("gpt-6-luna-2026-12-01").
+fn price(model: &str) -> Option<(f64, f64, f64)> {
+    let m = model.trim().to_ascii_lowercase();
+    PRICES
+        .iter()
+        .filter(|(name, ..)| m == *name || m.strip_prefix(name).is_some_and(|rest| rest.starts_with('-') && rest[1..].starts_with(|c: char| c.is_ascii_digit())))
+        .max_by_key(|(name, ..)| name.len())
+        .map(|&(_, i, c, o)| (i, c, o))
+}
+
+/// What the tokens cost in US$, or None when the model's price is unknown.
+pub fn cost_usd(model: &str, u: &Usage) -> Option<f64> {
+    let (i, c, o) = price(model)?;
+    let fresh = u.input.saturating_sub(u.cached) as f64;
+    Some((fresh * i + u.cached as f64 * c + u.output as f64 * o) / 1_000_000.0)
 }
 
 const INSTRUCTIONS: &str = "Você classifica nomes de domínio vistos no DNS de uma casa, para um bloqueador de anúncios. \
@@ -170,8 +228,8 @@ pub fn request_body(model: &str, domains: &[String]) -> Value {
     })
 }
 
-/// Reads the verdicts out of a Responses API reply.
-pub fn parse_response(body: &Value) -> anyhow::Result<Vec<Classified>> {
+/// Reads the verdicts and the tokens used out of a Responses API reply.
+pub fn parse_response(body: &Value) -> anyhow::Result<Reply> {
     if body["status"] == "incomplete" {
         let why = body["incomplete_details"]["reason"].as_str().unwrap_or("?");
         anyhow::bail!("a resposta da OpenAI veio incompleta ({why})");
@@ -191,7 +249,13 @@ pub fn parse_response(body: &Value) -> anyhow::Result<Vec<Classified>> {
         verdicts: Vec<Classified>,
     }
     let out: Out = serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("resposta da OpenAI fora do formato: {e}"))?;
-    Ok(out.verdicts)
+    let u = &body["usage"];
+    let usage = Usage {
+        input: u["input_tokens"].as_u64().unwrap_or(0),
+        cached: u["input_tokens_details"]["cached_tokens"].as_u64().unwrap_or(0),
+        output: u["output_tokens"].as_u64().unwrap_or(0),
+    };
+    Ok(Reply { verdicts: out.verdicts, usage })
 }
 
 /// Text models from GET /v1/models, sorted.
@@ -227,7 +291,7 @@ pub struct OpenAi;
 
 #[async_trait]
 impl Classifier for OpenAi {
-    async fn classify(&self, model: &str, key: &str, domains: &[String]) -> anyhow::Result<Vec<Classified>> {
+    async fn classify(&self, model: &str, key: &str, domains: &[String]) -> anyhow::Result<Reply> {
         let resp = client()
             .post(format!("{ENDPOINT}/responses"))
             .bearer_auth(key.trim())
@@ -445,14 +509,15 @@ pub async fn review(state: &AppState, domains: Vec<String>, source: Source) -> a
 
     let classifier = state.ai.classifier.load_full();
     for chunk in todo.chunks(BATCH) {
-        let found = match classifier.classify(&settings.model, &settings.api_key, chunk).await {
-            Ok(f) => f,
+        let reply = match classifier.classify(&settings.model, &settings.api_key, chunk).await {
+            Ok(r) => r,
             Err(e) => {
                 state.ai.set_error(Some(format!("{e:#}")));
                 return Err(e);
             }
         };
         state.ai.set_error(None);
+        let (found, usage) = (reply.verdicts, reply.usage);
         let asked: HashSet<&String> = chunk.iter().collect();
         let now = now_ms();
         let rows: Vec<Verdict> = found
@@ -471,10 +536,15 @@ pub async fn review(state: &AppState, domains: Vec<String>, source: Source) -> a
             })
             .collect();
         let to_save = rows.clone();
+        let model = settings.model.clone();
         state
             .db
             .call(move |c| {
                 let tx = c.transaction()?;
+                tx.execute(
+                    "INSERT INTO ai_usage (ts_ms, model, input_tokens, cached_tokens, output_tokens) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![now, model, usage.input as i64, usage.cached as i64, usage.output as i64],
+                )?;
                 for v in &to_save {
                     tx.execute(
                         "INSERT OR REPLACE INTO ai_verdicts (domain, block, category, reason, source, model, ts_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -510,4 +580,70 @@ pub fn spawn_worker(state: Arc<AppState>) {
             }
         }
     });
+}
+
+/// Tokens and cost of one period.
+#[derive(Debug, Default, Serialize)]
+pub struct Spent {
+    pub requests: u64,
+    pub input_tokens: u64,
+    pub cached_tokens: u64,
+    pub output_tokens: u64,
+    /// Only the models with a known price.
+    pub usd: f64,
+}
+
+/// What the AI cost in the last 24 hours, the last 30 days and since the start,
+/// plus the models used that have no known price.
+#[derive(Debug, Serialize)]
+pub struct Spending {
+    pub day: Spent,
+    pub month: Spent,
+    pub total: Spent,
+    pub unpriced: Vec<String>,
+}
+
+pub async fn spending(state: &AppState) -> anyhow::Result<Spending> {
+    let now = now_ms();
+    let rows: Vec<(String, i64, Usage, u64)> = state
+        .db
+        .call(|c| {
+            let mut st = c.prepare(
+                "SELECT model, MAX(ts_ms), SUM(input_tokens), SUM(cached_tokens), SUM(output_tokens), COUNT(*) FROM ai_usage
+                 GROUP BY model, CASE WHEN ts_ms >= ?1 THEN 0 WHEN ts_ms >= ?2 THEN 1 ELSE 2 END",
+            )?;
+            let r = st.query_map(params![now_ms() - 86_400_000, now_ms() - 30 * 86_400_000], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    Usage { input: r.get::<_, i64>(2)? as u64, cached: r.get::<_, i64>(3)? as u64, output: r.get::<_, i64>(4)? as u64 },
+                    r.get::<_, i64>(5)? as u64,
+                ))
+            })?;
+            r.collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .await?;
+    let mut out = Spending { day: Spent::default(), month: Spent::default(), total: Spent::default(), unpriced: vec![] };
+    for (model, last, u, n) in rows {
+        let usd = cost_usd(&model, &u);
+        if usd.is_none() && !out.unpriced.contains(&model) {
+            out.unpriced.push(model.clone());
+        }
+        let mut periods = vec![&mut out.total];
+        if last >= now - 30 * 86_400_000 {
+            periods.push(&mut out.month);
+        }
+        if last >= now - 86_400_000 {
+            periods.push(&mut out.day);
+        }
+        for p in periods {
+            p.requests += n;
+            p.input_tokens += u.input;
+            p.cached_tokens += u.cached;
+            p.output_tokens += u.output;
+            p.usd += usd.unwrap_or(0.0);
+        }
+    }
+    out.unpriced.sort();
+    Ok(out)
 }

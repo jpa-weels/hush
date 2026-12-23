@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { api, type AiInfo, type Settings } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import { api, type AiInfo, type AiSpent, type Settings } from '../api'
+import { fmtNum } from '../format'
 import { ErrorNote, PageHead, Seg, Switch, toast, useLoad } from '../components/ui'
 import { Icons } from '../icons'
 import { PasswordInput } from './Auth'
@@ -17,6 +18,8 @@ export function SettingsPage() {
   const [s, setS] = useState<Settings | null>(null)
   const [nets, setNets] = useState('')
   const [saveError, setSaveError] = useState<string | null>(null)
+  /** The AI card hands its own save here, so the Salvar at the top saves it too. */
+  const saveAi = useRef<(() => Promise<boolean>) | null>(null)
 
   useEffect(() => {
     if (data) {
@@ -32,10 +35,13 @@ export function SettingsPage() {
     try {
       await api('/settings', { method: 'PUT', body: next })
       setSaveError(null)
-      toast('Configurações salvas')
     } catch (e) {
       setSaveError((e as Error).message)
+      return
     }
+    // the AI card shows its own error, if any
+    if (saveAi.current && !(await saveAi.current())) return
+    toast('Configurações salvas')
   }
 
   const clearHistory = async () => {
@@ -107,7 +113,7 @@ export function SettingsPage() {
             <input id="rl" className="input num" type="number" min={1} value={s.rate_limit} onChange={(e) => setS({ ...s, rate_limit: num(e.target.value) })} />
           </div>
         </div>
-        <AiCard />
+        <AiCard saveRef={saveAi} />
         <PasswordCard />
         <BackupCard />
       </div>
@@ -162,12 +168,17 @@ function PasswordCard() {
   )
 }
 
-/** OpenAI: own form and button. The saved key never comes back, only its ends. */
-function AiCard() {
+const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 4 })
+const usd = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 })
+
+/** OpenAI. Saved by the Salvar at the top of the page; the switch saves on its own.
+ *  The saved key never comes back, only its ends. */
+function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<boolean>) | null> }) {
   const info = useLoad(() => api<AiInfo>('/ai'))
   const [enabled, setEnabled] = useState(false)
   const [model, setModel] = useState('')
   const [key, setKey] = useState('')
+  const [rate, setRate] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [modelsNote, setModelsNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -187,22 +198,53 @@ function AiCard() {
     if (!info.data) return
     setEnabled(info.data.enabled)
     setModel(info.data.model)
+    setRate(info.data.usd_brl == null ? '' : String(info.data.usd_brl).replace('.', ','))
     if (info.data.key_set) loadModels()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.data])
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
+  /** Saves key, model and dollar rate. Returns false (and shows why) when it fails. */
+  const save = async (on = enabled): Promise<boolean> => {
+    const body: Record<string, unknown> = { enabled: on, model }
+    if (key.trim()) body.api_key = key.trim()
+    const r = rate.trim().replace(',', '.')
+    if (r) {
+      const n = Number(r)
+      if (!(n > 0)) {
+        setErr('Cotação do dólar inválida. Use, por exemplo, 5,40')
+        return false
+      }
+      body.usd_brl = n
+    }
     try {
-      const body: Record<string, unknown> = { enabled, model }
-      if (key.trim()) body.api_key = key.trim()
       await api('/ai', { method: 'PUT', body })
       setErr(null)
       setKey('')
-      toast(enabled ? 'IA ligada' : 'Configurações da IA salvas')
+      info.reload()
+      return true
+    } catch (e) {
+      setErr((e as Error).message)
+      return false
+    }
+  }
+  saveRef.current = () => save()
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (await save()) toast('Configurações salvas')
+  }
+
+  /** The switch saves right away; only the on/off changes, the rest waits for Salvar. */
+  const toggle = async (on: boolean) => {
+    setEnabled(on)
+    setBusy(true)
+    try {
+      await api('/ai', { method: 'PUT', body: { enabled: on, model: info.data?.model || model } })
+      setErr(null)
+      toast(on ? 'IA ligada' : 'IA desligada')
       info.reload()
     } catch (e) {
+      setEnabled(!on)
       setErr((e as Error).message)
     } finally {
       setBusy(false)
@@ -227,7 +269,7 @@ function AiCard() {
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2 className="section" style={{ margin: 0 }}>Inteligência artificial (OpenAI)</h2>
         <label className="row" style={{ gap: 8, fontSize: 13, color: 'var(--muted)' }}>
-          <Switch checked={enabled} onChange={setEnabled} label="Usar a IA" />Usar a IA
+          <Switch checked={enabled} onChange={toggle} disabled={busy} label="Usar a IA" />Usar a IA
         </label>
       </div>
       <p className="dim" style={{ fontSize: 13 }}>
@@ -256,8 +298,47 @@ function AiCard() {
           {d.last_error && <span className="error-text" style={{ display: 'block', marginTop: 4 }}>Último erro: {d.last_error}</span>}
         </p>
       )}
-      <div><button className="btn btn-solid" disabled={busy}>{Icons.check}Salvar IA</button></div>
+      {d && <Spending info={d} rate={d.usd_brl} />}
+      <div className="field">
+        <label htmlFor="ai-rate">Cotação do dólar (R$)</label>
+        <input id="ai-rate" className="input num" inputMode="decimal" placeholder="5,40" value={rate} onChange={(e) => setRate(e.target.value)} style={{ maxWidth: 140 }} />
+        <span className="hint">A OpenAI cobra em dólar. Com a cotação, o gasto aparece em reais.</span>
+      </div>
     </form>
+  )
+}
+
+/** Tokens and cost: last 24 h, last 30 days and since the start. */
+function Spending({ info, rate }: { info: AiInfo; rate: number | null }) {
+  const u = info.usage
+  const value = (p: AiSpent) => (rate ? brl.format(p.usd * rate) : usd.format(p.usd))
+  const rows: [string, AiSpent][] = [['Últimas 24 h', u.day], ['Últimos 30 dias', u.month], ['Desde o início', u.total]]
+  return (
+    <div className="field">
+      <label>Gasto com a IA</label>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Período</th><th className="num" style={{ textAlign: 'right' }}>Análises</th><th className="num" style={{ textAlign: 'right' }}>Tokens de entrada</th><th className="num" style={{ textAlign: 'right' }}>Tokens de saída</th><th className="num" style={{ textAlign: 'right' }}>Valor</th></tr>
+          </thead>
+          <tbody>
+            {rows.map(([label, p]) => (
+              <tr key={label}>
+                <td>{label}</td>
+                <td className="num" style={{ textAlign: 'right' }}>{fmtNum(p.requests)}</td>
+                <td className="num" style={{ textAlign: 'right' }}>{fmtNum(p.input_tokens)}</td>
+                <td className="num" style={{ textAlign: 'right' }}>{fmtNum(p.output_tokens)}</td>
+                <td className="num" style={{ textAlign: 'right' }}>{value(p)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <span className="hint">
+        Calculado pelo preço de tabela da OpenAI.{!rate && ' Valor em dólar: informe a cotação abaixo para ver em reais.'}
+        {u.unpriced.length > 0 && ` Sem preço conhecido, fora do valor: ${u.unpriced.join(', ')}.`}
+      </span>
+    </div>
   )
 }
 

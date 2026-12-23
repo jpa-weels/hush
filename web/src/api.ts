@@ -118,7 +118,13 @@ export interface AutoRow {
   now: AutoNow
 }
 export type AutoNow = 'manual_block' | 'category' | 'manual_allow' | 'list' | 'list_exception' | 'ai_block' | 'ai_allow' | 'auto' | 'auto_marked' | 'none'
-export interface AiInfo { enabled: boolean; model: string; key_set: boolean; key_hint: string | null; verdicts: number; pending: number; last_error: string | null }
+export interface AiSpent { requests: number; input_tokens: number; cached_tokens: number; output_tokens: number; usd: number }
+export interface AiInfo {
+  enabled: boolean; model: string; key_set: boolean; key_hint: string | null; verdicts: number; pending: number; last_error: string | null
+  /** R$ per US$, as the person typed it. */
+  usd_brl: number | null
+  usage: { day: AiSpent; month: AiSpent; total: AiSpent; unpriced: string[] }
+}
 
 export interface Pause { paused: boolean; until: number | null }
 export const pauseBlocking = (minutes: number | null) => api<void>('/pause', { method: 'POST', body: minutes === null ? {} : { minutes } })

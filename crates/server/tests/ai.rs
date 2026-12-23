@@ -3,7 +3,7 @@ mod support;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use addns::ai::{self, AiSettings, Category, Classified, Classifier, Source};
+use addns::ai::{self, AiSettings, Category, Classified, Classifier, Reply, Source, Usage};
 use addns::db::querylog::LogWriter;
 use addns::db::Db;
 use addns::dns::run_dns;
@@ -26,13 +26,14 @@ struct FakeAi {
 
 #[async_trait]
 impl Classifier for FakeAi {
-    async fn classify(&self, _model: &str, _key: &str, domains: &[String]) -> anyhow::Result<Vec<Classified>> {
+    async fn classify(&self, _model: &str, _key: &str, domains: &[String]) -> anyhow::Result<Reply> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.asked.lock().unwrap().push(domains.to_vec());
-        Ok(domains
+        let verdicts = domains
             .iter()
             .filter_map(|d| self.answers.iter().find(|(n, _)| n == d).map(|(_, c)| Classified { domain: d.clone(), category: *c, reason: "motivo".into() }))
-            .collect())
+            .collect();
+        Ok(Reply { verdicts, usage: Usage::default() })
     }
 }
 
@@ -84,10 +85,33 @@ fn response_text_is_parsed_into_verdicts() {
         {"type": "reasoning", "summary": []},
         {"type": "message", "content": [{"type": "output_text", "text": text}]}
     ]});
-    let v = ai::parse_response(&body).unwrap();
+    let v = ai::parse_response(&body).unwrap().verdicts;
     assert_eq!(v.len(), 2);
     assert_eq!(v[0], Classified { domain: "ads.x.com".into(), category: Category::Ad, reason: "Servidor de anúncios".into() });
     assert_eq!(v[1].category, Category::Normal);
+}
+
+#[test]
+fn response_usage_is_read() {
+    let text = json!({"verdicts": []}).to_string();
+    let body = json!({"status": "completed",
+        "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}],
+        "usage": {"input_tokens": 1200, "input_tokens_details": {"cached_tokens": 200}, "output_tokens": 300, "total_tokens": 1500}});
+    assert_eq!(ai::parse_response(&body).unwrap().usage, Usage { input: 1200, cached: 200, output: 300 });
+    // no usage in the reply: zero, not an error
+    let bare = json!({"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]});
+    assert_eq!(ai::parse_response(&bare).unwrap().usage, Usage::default());
+}
+
+#[test]
+fn cost_follows_the_price_of_the_model() {
+    let close = |a: Option<f64>, b: f64| (a.unwrap() - b).abs() < 1e-9;
+    // gpt-6-luna: US$ 0,10 entrada, 0,01 entrada em cache, 0,50 saída, por milhão
+    assert!(close(ai::cost_usd("gpt-6-luna", &Usage { input: 1_000_000, cached: 0, output: 1_000_000 }), 0.60));
+    assert!(close(ai::cost_usd("gpt-6-luna", &Usage { input: 1_000_000, cached: 1_000_000, output: 0 }), 0.01));
+    assert!(close(ai::cost_usd("gpt-6-luna-2026-12-01", &Usage { input: 1_000_000, cached: 0, output: 0 }), 0.10), "versão com data");
+    assert!(close(ai::cost_usd("gpt-6.1-terra", &Usage { input: 0, cached: 0, output: 2_000_000 }), 10.0));
+    assert_eq!(ai::cost_usd("modelo-que-nao-existe", &Usage { input: 10, cached: 0, output: 10 }), None);
 }
 
 #[test]

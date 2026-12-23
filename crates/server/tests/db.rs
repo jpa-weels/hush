@@ -222,7 +222,7 @@ async fn database_from_tor_branch_still_gets_client_hidden() {
     let db = Db::open(&path).await.unwrap();
     db.client_hide("192.168.0.6").await.unwrap();
     let v: i64 = db.call(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).await.unwrap();
-    assert_eq!(v, 10, "chega à última versão");
+    assert_eq!(v, 11, "chega à última versão");
 }
 
 fn doh_defaults() -> Vec<(String, addns::upstream::UpstreamKind, String)> {

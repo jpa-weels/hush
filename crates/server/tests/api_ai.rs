@@ -1,6 +1,6 @@
 mod support;
 
-use addns::ai::{Category, Classified, Classifier};
+use addns::ai::{Category, Classified, Classifier, Reply, Usage};
 use async_trait::async_trait;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
@@ -10,15 +10,16 @@ struct FakeAi;
 
 #[async_trait]
 impl Classifier for FakeAi {
-    async fn classify(&self, _model: &str, _key: &str, domains: &[String]) -> anyhow::Result<Vec<Classified>> {
-        Ok(domains
+    async fn classify(&self, _model: &str, _key: &str, domains: &[String]) -> anyhow::Result<Reply> {
+        let verdicts = domains
             .iter()
             .map(|d| Classified {
                 domain: d.clone(),
                 category: if d.starts_with("ads.") { Category::Ad } else { Category::Normal },
                 reason: format!("motivo de {d}"),
             })
-            .collect())
+            .collect();
+        Ok(Reply { verdicts, usage: Usage { input: 1000, cached: 0, output: 200 } })
     }
 }
 
@@ -49,6 +50,49 @@ async fn settings_never_send_the_key_back() {
     a.call(Method::PUT, "/api/ai", Some(json!({"enabled": false, "model": "gpt-6.2-sol", "api_key": ""}))).await;
     let (_, v, _) = a.call(Method::GET, "/api/ai", None).await;
     assert_eq!(v["key_set"], false);
+}
+
+#[tokio::test]
+async fn spending_is_counted_and_shown_with_the_dollar_rate() {
+    let a = ready().await;
+    let (_, v, _) = a.call(Method::GET, "/api/ai", None).await;
+    assert_eq!(v["usage"]["total"]["requests"], 0);
+    assert!(v["usd_brl"].is_null(), "sem cotação até a pessoa informar");
+
+    let (s, _, _) = a.call(Method::POST, "/api/ai/review", Some(json!({"domains": ["ads.um.com", "dois.com"]}))).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, v, _) = a.call(Method::GET, "/api/ai", None).await;
+    for period in ["day", "month", "total"] {
+        let u = &v["usage"][period];
+        assert_eq!((u["requests"].clone(), u["input_tokens"].clone(), u["output_tokens"].clone()), (json!(1), json!(1000), json!(200)), "{period}");
+        // 1000 × 0,10 + 200 × 0,50, por milhão
+        assert!((u["usd"].as_f64().unwrap() - 0.0002).abs() < 1e-12, "{period}: {u}");
+    }
+    assert_eq!(v["usage"]["unpriced"], json!([]));
+
+    // the rate is saved with the AI settings and the key stays
+    let (s, _, _) = a.call(Method::PUT, "/api/ai", Some(json!({"enabled": true, "model": "gpt-6-luna", "usd_brl": 5.42}))).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, v, _) = a.call(Method::GET, "/api/ai", None).await;
+    assert_eq!(v["usd_brl"], 5.42);
+    assert_eq!(v["key_set"], true);
+    // saving without the field keeps it
+    a.call(Method::PUT, "/api/ai", Some(json!({"enabled": false, "model": "gpt-6-luna"}))).await;
+    let (_, v, _) = a.call(Method::GET, "/api/ai", None).await;
+    assert_eq!(v["usd_brl"], 5.42);
+    let (s, _, _) = a.call(Method::PUT, "/api/ai", Some(json!({"enabled": false, "model": "gpt-6-luna", "usd_brl": -1}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_model_without_a_known_price_is_listed_apart() {
+    let a = ready().await;
+    a.call(Method::PUT, "/api/ai", Some(json!({"enabled": true, "model": "gpt-modelo-novo"}))).await;
+    a.call(Method::POST, "/api/ai/review", Some(json!({"domains": ["tres.com"]}))).await;
+    let (_, v, _) = a.call(Method::GET, "/api/ai", None).await;
+    assert_eq!(v["usage"]["total"]["input_tokens"], 1000);
+    assert_eq!(v["usage"]["total"]["usd"], 0.0);
+    assert_eq!(v["usage"]["unpriced"], json!(["gpt-modelo-novo"]));
 }
 
 #[tokio::test]

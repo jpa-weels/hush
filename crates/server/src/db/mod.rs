@@ -163,6 +163,16 @@ UPDATE lists SET name = 'ph00lt0 Blocklist', position = 2
 WHERE url = 'https://raw.githubusercontent.com/ph00lt0/blocklist/master/blocklist.txt';
 UPDATE lists SET position = 3
 WHERE url = 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt';
+"#, r#"
+-- 11: tokens each request to the AI used, to show what it cost.
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id INTEGER PRIMARY KEY,
+    ts_ms INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    cached_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL
+);
 "#];
 
 impl Db {

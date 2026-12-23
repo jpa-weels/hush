@@ -63,8 +63,8 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 
 /** `tone="block"`: turned on means blocking, so it lights up orange instead of blue. */
-export function Switch({ checked, onChange, label, tone }: { checked: boolean; onChange: (v: boolean) => void; label: string; tone?: 'block' }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className={tone === 'block' ? 'switch switch-block' : 'switch'} onClick={() => onChange(!checked)} />
+export function Switch({ checked, onChange, label, tone, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; tone?: 'block'; disabled?: boolean }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} className={tone === 'block' ? 'switch switch-block' : 'switch'} onClick={() => onChange(!checked)} />
 }
 
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
