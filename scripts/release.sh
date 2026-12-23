@@ -25,7 +25,9 @@ for f in target-linux/hush-linux-amd64 target-linux/hush-linux-arm64; do
   [ -f "$f" ] && files+=("$f")
 done
 
-git push origin HEAD
+# envia o commit para o branch que este acompanha no GitHub (main, se não acompanhar nenhum)
+REMOTE_BRANCH="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null | sed 's#^origin/##')"
+git push origin "HEAD:${REMOTE_BRANCH:-main}"
 git tag -a "$TAG" -m "Hush $VERSION"
 git push origin "$TAG"
 gh release create "$TAG" "${files[@]}" --title "Hush $VERSION" --generate-notes
