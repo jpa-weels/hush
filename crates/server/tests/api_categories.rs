@@ -205,6 +205,23 @@ async fn bypass_card_answers_does_not_exist_to_the_signals_firefox_and_iphone_lo
 }
 
 #[tokio::test]
+async fn a_signal_blocked_by_anything_else_also_answers_does_not_exist() {
+    use hickory_proto::op::ResponseCode;
+    // With the card off, a list or a rule that blocks the signal must not answer 0.0.0.0:
+    // Firefox reads an address as "keep your own DNS".
+    let a = logged().await;
+    for d in ["use-application-dns.net", "mask.icloud.com", "ads.example.com"] {
+        a.call(Method::POST, "/api/rules", Some(json!({"kind": "block", "domain": d}))).await;
+    }
+    for signal in ["use-application-dns.net.", "mask.icloud.com."] {
+        assert_eq!(ask(&a, "192.168.0.20", signal).await.metadata.response_code, ResponseCode::NXDomain, "{signal}");
+    }
+    let ad = ask(&a, "192.168.0.20", "ads.example.com.").await;
+    assert_eq!(ad.metadata.response_code, ResponseCode::NoError, "um bloqueio comum segue o modo escolhido");
+    assert!(!ad.answers.is_empty());
+}
+
+#[tokio::test]
 async fn a_profile_carries_its_rules_to_every_device_in_it() {
     let a = logged().await;
     let (s, v, _) = a.call(Method::PUT, "/api/groups", Some(json!({"groups": [{"name": "Crianças", "devices": ["192.168.0.20"]}]}))).await;

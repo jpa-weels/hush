@@ -150,7 +150,7 @@ pub const CATALOG: &[Card] = &[
     Card {
         id: "bypass",
         name: "Burlar o bloqueio",
-        about: "DNS por fora, Retransmissão Privada e VPNs. Uma VPN já instalada que conecta direto por IP o DNS não consegue barrar.",
+        about: "A lista HaGeZi Bypass já barra DNS por fora e VPNs para todos. Use aqui para barrar só em alguns aparelhos ou horários. Uma VPN já instalada que conecta direto por IP o DNS não consegue barrar.",
         services: &[
             s("doh", "DNS seguro (navegadores e Android)", &[
                 "use-application-dns.net", "dns.google", "dns.google.com", "cloudflare-dns.com", "one.one.one.one", "quad9.net",
