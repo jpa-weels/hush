@@ -1,6 +1,14 @@
-# Hush
+<p align="center">
+  <img src="docs/img/logo.svg" width="96" height="96" alt="">
+</p>
 
-Bloqueador de anúncios e rastreadores por DNS para a casa toda, com painel web.
+<h1 align="center">Hush</h1>
+
+<p align="center">Bloqueador de anúncios e rastreadores por DNS para a casa toda, com painel web.</p>
+
+<p align="center">
+  <img src="docs/img/painel.png" alt="Dashboard do Hush: consultas, bloqueios, gráfico por hora, domínios mais bloqueados e aparelhos">
+</p>
 
 Aponte o DNS do roteador para o computador ou servidor onde o Hush roda. Todos os aparelhos da rede ficam protegidos (celulares, TVs, videogames e computadores) sem instalar nada neles. É um programa só: servidor DNS, painel e métricas juntos.
 
@@ -47,6 +55,16 @@ A porta 53 precisa estar livre. Se o Windows reclamar, veja se outro programa de
 
 ### Docker (servidor, NAS, Raspberry Pi)
 
+Não precisa baixar o código. O jeito mais rápido é um comando só:
+
+```sh
+docker run -d --name hush --restart always --network host \
+  -v hush-data:/var/lib/addns jeanweels/hush:latest
+docker logs hush 2>&1 | grep Código
+```
+
+Ou com Docker Compose. Crie uma pasta, salve o conteúdo abaixo como `docker-compose.yml` dentro dela e rode os comandos na mesma pasta:
+
 ```yaml
 services:
   addns:
@@ -60,29 +78,30 @@ volumes:
   addns-data:
 ```
 
-Esse é o [deploy/docker-compose.nas.yml](deploy/docker-compose.nas.yml). No Synology, cole o conteúdo dele num projeto do Container Manager.
-
 ```sh
-docker compose -f deploy/docker-compose.nas.yml up -d
-docker compose -f deploy/docker-compose.nas.yml logs addns | grep Código
+docker compose up -d
+docker compose logs addns | grep Código
 ```
+
+No Synology, cole esse mesmo conteúdo num projeto do Container Manager.
 
 Abra `http://IP-DO-SERVIDOR:3000` e use o código do log para criar usuário e senha.
 
 - **A rede host é obrigatória.** Sem ela, o Docker troca o IP dos aparelhos pelo IP interno dele e todos aparecem como um aparelho só.
-- **Para atualizar:** baixe a imagem de novo (`docker compose pull`) e recrie o container. Os dados ficam no volume, e o banco se atualiza sozinho.
+- **Para atualizar:** `docker compose pull && docker compose up -d` (ou baixe a imagem de novo e recrie o container). Os dados ficam no volume, e o banco se atualiza sozinho.
 - **Portas:** 53 (UDP e TCP) para o DNS, 3000 para o painel. Para mudar, monte um `config.toml` em `/etc/addns/config.toml` (modelo em [deploy/config.example.toml](deploy/config.example.toml)).
 
 ### Linux direto (systemd)
 
-Pegue o binário em [Releases](../../releases/latest) (`hush-linux-amd64` ou `hush-linux-arm64`) ou gere o seu (veja [Gerar os programas](#gerar-os-programas)).
+Também sem baixar o código. Troque `amd64` por `arm64` num Raspberry Pi ou outro ARM de 64 bits (`uname -m` mostra `aarch64`).
 
 ```sh
-sudo install -m 755 hush-linux-amd64 /usr/local/bin/addns
+curl -fL -o addns https://github.com/jpa-weels/hush/releases/latest/download/hush-linux-amd64
+sudo install -m 755 addns /usr/local/bin/addns
 sudo useradd --system --home /var/lib/addns --shell /usr/sbin/nologin addns
 sudo install -d -o addns -g addns /var/lib/addns /etc/addns
-sudo cp deploy/config.example.toml /etc/addns/config.toml
-sudo cp deploy/addns.service /etc/systemd/system/
+sudo curl -fL -o /etc/addns/config.toml https://raw.githubusercontent.com/jpa-weels/hush/main/deploy/config.example.toml
+sudo curl -fL -o /etc/systemd/system/addns.service https://raw.githubusercontent.com/jpa-weels/hush/main/deploy/addns.service
 sudo systemctl daemon-reload && sudo systemctl enable --now addns
 journalctl -u addns | grep Código
 ```
@@ -96,6 +115,13 @@ Se o sistema já usa a porta 53 (systemd-resolved), desligue o stub antes. Em `/
 3. A página **Ajuda** do painel explica IPv6 e aparelhos com "DNS privado".
 
 ## Gerar os programas
+
+Para isso, sim, baixe o código:
+
+```sh
+git clone https://github.com/jpa-weels/hush.git
+cd hush
+```
 
 Os scripts rodam no Git Bash (Windows), Linux ou Mac e compilam dentro do Docker. Só é preciso ter o Docker e o Node.js.
 
