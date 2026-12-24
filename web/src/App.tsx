@@ -17,9 +17,9 @@ import { HelpPage } from './pages/Help'
 
 const PAGES: { path: string; label: string; icon: ReactNode; view: () => ReactNode }[] = [
   { path: '/', label: 'Dashboard', icon: Icons.dashboard, view: () => <Dashboard /> },
+  { path: '/log', label: 'Realtime', icon: Icons.log, view: () => <LogPage /> },
   { path: '/listas', label: 'Listas', icon: Icons.lists, view: () => <ListsPage /> },
   { path: '/dns', label: 'DNS', icon: Icons.upstream, view: () => <UpstreamsPage /> },
-  { path: '/log', label: 'Realtime', icon: Icons.log, view: () => <LogPage /> },
   { path: '/sites', label: 'Sites', icon: Icons.sites, view: () => <SitesPage /> },
   { path: '/regras', label: 'Regras', icon: Icons.rules, view: () => <RulesPage /> },
   { path: '/automatico', label: 'Automático', icon: Icons.auto, view: () => <AutoPage /> },
