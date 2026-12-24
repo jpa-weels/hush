@@ -93,7 +93,7 @@ Abra `http://IP-DO-SERVIDOR:3000` e use o código do log para criar usuário e s
 
 ### Linux direto (systemd)
 
-Também sem baixar o código. Troque `amd64` por `arm64` num Raspberry Pi ou outro ARM de 64 bits (`uname -m` mostra `aarch64`).
+Também sem baixar o código. Troque `amd64` por `arm64` num Raspberry Pi ou outro ARM de 64 bits (`uname -m` mostra `aarch64`). Para o Raspberry Pi há um [passo a passo completo](#raspberry-pi-passo-a-passo).
 
 ```sh
 curl -fL -o addns https://github.com/jpa-weels/hush/releases/latest/download/hush-linux-amd64
@@ -107,6 +107,98 @@ journalctl -u addns | grep Código
 ```
 
 Se o sistema já usa a porta 53 (systemd-resolved), desligue o stub antes. Em `/etc/systemd/resolved.conf`, ponha `DNSStubListener=no` e rode `sudo systemctl restart systemd-resolved`.
+
+### Raspberry Pi (passo a passo)
+
+O Hush roda direto no Raspberry, sem Docker. Ele fica ligado o tempo todo e gasta pouca energia.
+
+**O que você precisa**
+
+- Um Raspberry Pi 3, 4 ou 5. O Zero 2 W também deve servir, mas tem pouca memória.
+- Um cartão microSD de 8 GB ou mais, de boa marca.
+- A fonte do Raspberry.
+- Cabo de rede até o roteador. Wi-Fi funciona, mas o cabo é mais estável.
+
+**1. Gravar o sistema**
+
+1. No seu computador, instale o [Raspberry Pi Imager](https://www.raspberrypi.com/software/).
+2. Escolha o seu modelo e, em sistema, **Raspberry Pi OS Lite (64-bit)**. Tem que ser o de 64 bits.
+3. Quando ele perguntar se quer editar as configurações, clique em **Editar** e preencha:
+   - nome do aparelho: `hush`;
+   - usuário e senha;
+   - Wi-Fi, só se não for usar cabo;
+   - na aba **Serviços**, ative o **SSH** com senha.
+4. Grave, coloque o cartão no Raspberry e ligue. A primeira partida leva uns 2 minutos.
+
+**2. Entrar no Raspberry**
+
+No terminal do seu computador (no Windows, o PowerShell serve):
+
+```sh
+ssh seu-usuario@hush.local
+```
+
+Se `hush.local` não for encontrado, veja o IP do Raspberry na lista de aparelhos do roteador e use `ssh seu-usuario@IP`.
+
+**3. Fixar o IP**
+
+O DNS da rede não pode mudar de endereço. No roteador, procure **Reserva de DHCP** (ou "IP fixo") e reserve o IP atual do Raspberry. Daqui para frente, chamamos esse endereço de `IP-DO-PI`.
+
+**4. Instalar o Hush**
+
+Ainda no SSH, confira que o sistema é de 64 bits. Este comando tem que mostrar `aarch64`:
+
+```sh
+uname -m
+```
+
+Depois, rode os comandos abaixo, um bloco de cada vez:
+
+```sh
+curl -fL -o addns https://github.com/jpa-weels/hush/releases/latest/download/hush-linux-arm64
+sudo install -m 755 addns /usr/local/bin/addns
+sudo useradd --system --home /var/lib/addns --shell /usr/sbin/nologin addns
+sudo install -d -o addns -g addns /var/lib/addns /etc/addns
+sudo curl -fL -o /etc/addns/config.toml https://raw.githubusercontent.com/jpa-weels/hush/main/deploy/config.example.toml
+sudo curl -fL -o /etc/systemd/system/addns.service https://raw.githubusercontent.com/jpa-weels/hush/main/deploy/addns.service
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now addns
+```
+
+O Hush já está rodando e volta sozinho sempre que o Raspberry ligar.
+
+**5. Abrir o painel**
+
+Pegue o código de primeiro acesso:
+
+```sh
+journalctl -u addns | grep Código
+```
+
+No navegador, abra `http://IP-DO-PI:3000`, digite o código e crie o usuário e a senha do painel.
+
+**6. Apontar a rede para o Hush**
+
+Siga [Configurar o roteador](#configurar-o-roteador) usando o `IP-DO-PI` como DNS.
+
+**Para atualizar**
+
+```sh
+curl -fL -o addns https://github.com/jpa-weels/hush/releases/latest/download/hush-linux-arm64
+sudo install -m 755 addns /usr/local/bin/addns
+sudo systemctl restart addns
+```
+
+Os dados ficam em `/var/lib/addns`, e o banco se atualiza sozinho. Antes de atualizar, vale fazer um backup em **Configurações > Backup**.
+
+**Se algo der errado**
+
+- Ver se está rodando: `systemctl status addns`
+- Ver os últimos avisos: `journalctl -u addns -n 50`
+- "Endereço já em uso" na porta 53: outro programa de DNS está usando a porta. O Raspberry Pi OS não traz nenhum, mas se você instalou o Pi-hole, por exemplo, desligue-o antes.
 
 ## Configurar o roteador
 
