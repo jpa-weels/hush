@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Point, TopRow } from '../api'
 import { fmtNum } from '../format'
+import { locale } from '../i18n'
 
 const H = 220
 const PAD = { l: 44, r: 8, t: 10, b: 26 }
@@ -28,8 +29,8 @@ export function StackedBars({ points, bucket }: { points: Point[]; bucket: 'hour
   const max = useMemo(() => niceMax(Math.max(0, ...points.map((p) => p.total))), [points])
   const label = (ts: number) =>
     bucket === 'hour'
-      ? new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-      : new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+      ? new Date(ts).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
+      : new Date(ts).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' })
 
   if (points.length === 0) return <div className="empty"><strong>Sem consultas ainda</strong>Os números aparecem assim que os aparelhos usarem o DNS.</div>
 

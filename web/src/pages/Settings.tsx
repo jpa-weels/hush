@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type AiInfo, type AiSpent, type Settings } from '../api'
 import { fmtDateTime, fmtNum } from '../format'
-import { ErrorNote, PageHead, Seg, Switch, toast, useLoad } from '../components/ui'
+import { ErrorNote, LangPicker, PageHead, Seg, Switch, toast, useLoad } from '../components/ui'
+import { getLang, locale, t } from '../i18n'
 import { Icons } from '../icons'
 import { PasswordInput } from './Auth'
 
-type Tab = 'security' | 'history' | 'ai' | 'backup'
-const TABS: [Tab, string][] = [['security', 'Segurança'], ['history', 'Histórico'], ['ai', 'Análise por IA'], ['backup', 'Backup']]
+type Tab = 'general' | 'security' | 'history' | 'ai' | 'backup'
+const tabs = (): [Tab, string][] => [
+  ['general', t('Geral', 'General', 'General')],
+  ['security', t('Segurança', 'Security', 'Seguridad')],
+  ['history', t('Histórico', 'History', 'Historial')],
+  ['ai', t('Análise por IA', 'AI review', 'Análisis con IA')],
+  ['backup', t('Backup', 'Backup', 'Copia de seguridad')],
+]
 /** A tab with a single card: not stretched across the whole page. */
 const ONE: React.CSSProperties = { maxWidth: 760 }
 
@@ -25,7 +32,7 @@ export function SettingsPage() {
   const [saveError, setSaveError] = useState<string | null>(null)
   /** The AI card hands its own save here, so the Salvar at the top saves it too. */
   const saveAi = useRef<(() => Promise<boolean>) | null>(null)
-  const [tab, setTab] = useState<Tab>('security')
+  const [tab, setTab] = useState<Tab>('general')
 
   useEffect(() => {
     if (data) {
@@ -63,11 +70,14 @@ export function SettingsPage() {
   return (
     <>
       <PageHead title="Ajustes do" accent="servidor" lede="Ajustes do servidor. O padrão já serve para a maioria das casas.">
-        <Seg label="Aba" value={tab} onChange={setTab} options={TABS} />
+        <Seg label={t('Aba', 'Tab', 'Pestaña')} value={tab} onChange={setTab} options={tabs()} />
         <button className="btn btn-solid" onClick={save}>{Icons.check}Salvar</button>
       </PageHead>
       <ErrorNote error={saveError} />
       {/* every tab stays mounted, so what was typed in one survives a visit to another */}
+      <div className="appear" hidden={tab !== 'general'} style={{ ...ONE, marginTop: saveError ? 14 : 0 }}>
+        <LanguageCard />
+      </div>
       <div className="grid grid-2 appear" hidden={tab !== 'security'} style={{ marginTop: saveError ? 14 : 0 }}>
         <PasswordCard />
         <div className="card stack">
@@ -182,8 +192,25 @@ function PasswordCard() {
   )
 }
 
-const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 4 })
-const usd = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 })
+/** Configurações > Geral: the install's language. Saves right away, for everyone. */
+function LanguageCard() {
+  return (
+    <div className="card stack">
+      <h2 className="section">{t('Idioma', 'Language', 'Idioma')}</h2>
+      <div className="field">
+        <LangPicker />
+        <span className="hint">{t(
+          'Vale para todo mundo que usa este painel. Muda na hora, sem precisar do Salvar.',
+          'Applies to everyone who uses this panel. Changes right away, no need to Save.',
+          'Vale para todos los que usan este panel. Cambia al instante, sin necesidad de Guardar.',
+        )}</span>
+      </div>
+    </div>
+  )
+}
+
+const money = (currency: 'BRL' | 'USD', v: number) =>
+  new Intl.NumberFormat(locale(), { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(v)
 
 /** OpenAI. Saved by the Salvar at the top of the page; the switch saves on its own.
  *  The saved key never comes back, only its ends. */
@@ -307,17 +334,23 @@ function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<bo
 }
 
 /** Tokens and cost: last 24 h, last 30 days and since the start. */
-function Spending({ info, rate }: { info: AiInfo; rate: number | null }) {
+function Spending({ info, rate: quote }: { info: AiInfo; rate: number | null }) {
   const u = info.usage
-  const value = (p: AiSpent) => (rate ? brl.format(p.usd * rate) : usd.format(p.usd))
-  const rows: [string, AiSpent][] = [['Últimas 24 h', u.day], ['Últimos 30 dias', u.month], ['Desde o início', u.total]]
+  // reais only in Portuguese; in English and Spanish the value stays in dollars
+  const rate = getLang() === 'pt' ? quote : null
+  const value = (p: AiSpent) => (rate ? money('BRL', p.usd * rate) : money('USD', p.usd))
+  const rows: [string, AiSpent][] = [
+    [t('Últimas 24 h', 'Last 24 h', 'Últimas 24 h'), u.day],
+    [t('Últimos 30 dias', 'Last 30 days', 'Últimos 30 días'), u.month],
+    [t('Desde o início', 'Since the start', 'Desde el inicio'), u.total],
+  ]
   return (
     <div className="field">
-      <label>Gasto com a IA</label>
+      <label>{t('Gasto com a IA', 'AI spending', 'Gasto en IA')}</label>
       <div className="table-wrap">
         <table>
           <thead>
-            <tr><th>Período</th><th className="num" style={{ textAlign: 'right' }}>Análises</th><th className="num" style={{ textAlign: 'right' }}>Tokens de entrada</th><th className="num" style={{ textAlign: 'right' }}>Tokens de saída</th><th className="num" style={{ textAlign: 'right' }}>Valor</th></tr>
+            <tr><th>{t('Período', 'Period', 'Período')}</th><th className="num" style={{ textAlign: 'right' }}>{t('Análises', 'Reviews', 'Análisis')}</th><th className="num" style={{ textAlign: 'right' }}>{t('Tokens de entrada', 'Input tokens', 'Tokens de entrada')}</th><th className="num" style={{ textAlign: 'right' }}>{t('Tokens de saída', 'Output tokens', 'Tokens de salida')}</th><th className="num" style={{ textAlign: 'right' }}>{t('Valor', 'Cost', 'Costo')}</th></tr>
           </thead>
           <tbody>
             {rows.map(([label, p]) => (
@@ -333,11 +366,15 @@ function Spending({ info, rate }: { info: AiInfo; rate: number | null }) {
         </table>
       </div>
       <span className="hint">
-        Calculado pelo preço de tabela da OpenAI, que cobra em dólar.{' '}
-        {rate && info.usd_brl_at
-          ? `Dólar a ${brl.format(rate)}, cotação de ${fmtDateTime(info.usd_brl_at)}, atualizada sozinha.`
-          : 'Valor em dólar até o Hush conseguir buscar a cotação do dia (precisa da chave salva).'}
-        {u.unpriced.length > 0 && ` Sem preço conhecido, fora do valor: ${u.unpriced.join(', ')}.`}
+        {t('Calculado pelo preço de tabela da OpenAI, que cobra em dólar.', "Based on OpenAI's list prices, charged in dollars.", 'Calculado con el precio de lista de OpenAI, que cobra en dólares.')}{' '}
+        {getLang() === 'pt' && (rate && info.usd_brl_at
+          ? `Dólar a ${money('BRL', rate)}, cotação de ${fmtDateTime(info.usd_brl_at)}, atualizada sozinha.`
+          : 'Valor em dólar até o Hush conseguir buscar a cotação do dia (precisa da chave salva).')}
+        {u.unpriced.length > 0 && ' ' + t(
+          `Sem preço conhecido, fora do valor: ${u.unpriced.join(', ')}.`,
+          `No known price, left out of the cost: ${u.unpriced.join(', ')}.`,
+          `Sin precio conocido, fuera del costo: ${u.unpriced.join(', ')}.`,
+        )}
       </span>
     </div>
   )

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { addRule, ApiError, type Reason } from '../api'
+import { addRule, ApiError, saveLanguage, type Reason } from '../api'
 import { Icons } from '../icons'
+import { getLang, LANG_NAMES, LANGS, t, type Lang } from '../i18n'
 
 // ---- toast ----
 export function toast(message: string) {
@@ -192,4 +193,20 @@ export function Pager({ pager, more = false, onNext }: { pager: ReturnType<typeo
       </div>
     </div>
   )
+}
+/** Português / English / Español. Saves the install's language and reloads the panel in it. */
+export function LangPicker() {
+  const [busy, setBusy] = useState(false)
+  const change = async (l: Lang) => {
+    if (l === getLang() || busy) return
+    setBusy(true)
+    try {
+      await saveLanguage(l)
+      location.reload()
+    } catch (e) {
+      toast((e as Error).message)
+      setBusy(false)
+    }
+  }
+  return <Seg value={getLang()} options={LANGS.map((l) => [l, LANG_NAMES[l]] as [Lang, string])} onChange={change} label={t('Idioma', 'Language', 'Idioma')} />
 }

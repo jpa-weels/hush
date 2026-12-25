@@ -3,6 +3,7 @@ import { api, pauseBlocking, resumeBlocking, type Pause, type Point, type Summar
 import { RankList, StackedBars } from '../components/charts'
 import { DomainActions, ErrorNote, PageHead, Seg, toast, useLoad } from '../components/ui'
 import { fmtNum } from '../format'
+import { locale } from '../i18n'
 import { Icons } from '../icons'
 
 type Range = '24h' | '7d' | '30d'
@@ -27,7 +28,7 @@ export function Dashboard() {
       <ErrorNote error={summary.error} />
       {paused && (
         <div className="notice notice-warn" style={{ marginBottom: 16 }}>{Icons.pause}<span>
-          {pause.data?.until ? `Bloqueio pausado até ${new Date(pause.data.until).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` : 'Bloqueio pausado até você retomar.'} O DNS continua respondendo, mas nada é barrado.
+          {pause.data?.until ? `Bloqueio pausado até ${new Date(pause.data.until).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}.` : 'Bloqueio pausado até você retomar.'} O DNS continua respondendo, mas nada é barrado.
         </span></div>
       )}
       {s && s.log_dropped > 0 && (
@@ -35,8 +36,8 @@ export function Dashboard() {
       )}
       <section className="grid grid-4" style={{ marginBottom: 16 }}>
         <Tile label="Consultas" swatch="var(--allowed)" value={s ? fmtNum(s.total_today) : '·'} sub="nas últimas 24 h" d={0.1} />
-        <Tile label="Bloqueadas" swatch="var(--blocked)" value={s ? fmtNum(s.blocked_today) : '·'} unit={s ? `${s.blocked_pct.toLocaleString('pt-BR')}%` : undefined} sub={s ? `${fmtNum(s.auto_blocked_today)} pela detecção automática` : ''} d={0.16} />
-        <Tile label="Tempo do DNS de saída" value={s ? s.upstream_avg_ms.toLocaleString('pt-BR') : '·'} unit="ms" sub={s ? `${s.cache_hit_pct.toLocaleString('pt-BR')}% respondido pelo cache` : ''} d={0.22} />
+        <Tile label="Bloqueadas" swatch="var(--blocked)" value={s ? fmtNum(s.blocked_today) : '·'} unit={s ? `${s.blocked_pct.toLocaleString(locale())}%` : undefined} sub={s ? `${fmtNum(s.auto_blocked_today)} pela detecção automática` : ''} d={0.16} />
+        <Tile label="Tempo do DNS de saída" value={s ? s.upstream_avg_ms.toLocaleString(locale()) : '·'} unit="ms" sub={s ? `${s.cache_hit_pct.toLocaleString(locale())}% respondido pelo cache` : ''} d={0.22} />
         <Tile label="Regras ativas" value={s ? fmtNum(s.rules_active) : '·'} sub="listas e regras suas" d={0.28} />
       </section>
       <section className="card appear" style={{ marginBottom: 16, '--d': '0.3s' } as React.CSSProperties}>

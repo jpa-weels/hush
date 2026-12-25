@@ -1,4 +1,5 @@
 // Thin fetch wrapper around the addns API (same host, session cookie).
+import { t, type Lang } from './i18n'
 
 export class ApiError extends Error {
   status: number
@@ -20,7 +21,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   }
   const text = await res.text()
   const data = text ? JSON.parse(text) : null
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? 'Algo deu errado. Tente de novo.')
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? t('Algo deu errado. Tente de novo.', 'Something went wrong. Try again.', 'Algo salió mal. Inténtalo de nuevo.'))
   return data as T
 }
 
@@ -132,3 +133,8 @@ export const pauseBlocking = (minutes: number | null) => api<void>('/pause', { m
 export const resumeBlocking = () => api<void>('/pause', { method: 'DELETE' })
 
 export const addRule = (kind: 'block' | 'allow', domain: string) => api<Rule>('/rules', { method: 'POST', body: { kind, domain } })
+
+export interface AuthStatus { setup_needed: boolean; logged_in: boolean; language: Lang | null }
+
+/** Saves the install's language (Configurações > Geral, or the first access screen). */
+export const saveLanguage = (language: Lang) => api('/language', { method: 'PUT', body: { language } })
