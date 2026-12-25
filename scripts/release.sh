@@ -26,7 +26,7 @@ for f in target-linux/hush-linux-amd64 target-linux/hush-linux-arm64; do
 done
 
 # envia o commit para o branch que este acompanha no GitHub (main, se não acompanhar nenhum)
-REMOTE_BRANCH="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null | sed 's#^origin/##')"
+REMOTE_BRANCH="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null | sed 's#^origin/##' || true)"
 git push origin "HEAD:${REMOTE_BRANCH:-main}"
 git tag -a "$TAG" -m "Hush $VERSION"
 git push origin "$TAG"
