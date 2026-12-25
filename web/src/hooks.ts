@@ -1,5 +1,6 @@
 import { api, type Client, type ListRow } from './api'
 import { useLoad } from './components/ui'
+import { t } from './i18n'
 
 export function useListNames() {
   const { data } = useLoad(() => api<ListRow[]>('/lists'))
@@ -14,4 +15,4 @@ export function useClients() {
 }
 
 export const clientLabel = (ip: string, clients: Client[]) =>
-  clients.find((c) => c.ip === ip)?.name ?? (ip.startsWith('mac:') ? 'Aparelho fora da rede' : ip)
+  clients.find((c) => c.ip === ip)?.name ?? (ip.startsWith('mac:') ? t('Aparelho fora da rede', 'Device away from the network', 'Dispositivo fuera de la red') : ip)

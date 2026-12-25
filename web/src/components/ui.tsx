@@ -81,30 +81,36 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
 // ---- reasons ----
 export function reasonText(r: Reason, listNames: Record<number, string> = {}): string {
   switch (r.kind) {
-    case 'manual_block': return 'Bloqueado por você'
-    case 'manual_allow': return 'Liberado por você'
-    case 'category': return `Categoria: ${r.service}`
-    case 'safe_search': return 'Busca segura'
-    case 'list': return `Lista: ${listNames[r.list] ?? `#${r.list}`}`
-    case 'list_exception': return `Exceção da lista ${listNames[r.list] ?? `#${r.list}`}`
-    case 'auto': return 'Automático'
-    case 'auto_marked': return 'Suspeito (só marcado)'
-    case 'cname': return `Disfarçado (CNAME para ${r.target})`
-    case 'paused': return 'Bloqueio pausado'
-    case 'ai_block': return 'Bloqueado pela IA'
-    case 'ai_allow': return 'Liberado pela IA'
+    case 'manual_block': return t('Bloqueado por você', 'Blocked by you', 'Bloqueado por ti')
+    case 'manual_allow': return t('Liberado por você', 'Allowed by you', 'Permitido por ti')
+    case 'category': return t(`Categoria: ${r.service}`, `Category: ${r.service}`, `Categoría: ${r.service}`)
+    case 'safe_search': return t('Busca segura', 'Safe search', 'Búsqueda segura')
+    case 'list': { const n = listNames[r.list] ?? `#${r.list}`; return t(`Lista: ${n}`, `List: ${n}`, `Lista: ${n}`) }
+    case 'list_exception': { const n = listNames[r.list] ?? `#${r.list}`; return t(`Exceção da lista ${n}`, `Exception in list ${n}`, `Excepción de la lista ${n}`) }
+    case 'auto': return t('Automático', 'Automatic', 'Automático')
+    case 'auto_marked': return t('Suspeito (só marcado)', 'Suspicious (only marked)', 'Sospechoso (solo marcado)')
+    case 'cname': return t(`Disfarçado (CNAME para ${r.target})`, `Disguised (CNAME to ${r.target})`, `Disfrazado (CNAME a ${r.target})`)
+    case 'paused': return t('Bloqueio pausado', 'Blocking paused', 'Bloqueo en pausa')
+    case 'ai_block': return t('Bloqueado pela IA', 'Blocked by the AI', 'Bloqueado por la IA')
+    case 'ai_allow': return t('Liberado pela IA', 'Allowed by the AI', 'Permitido por la IA')
     default: return ''
   }
 }
 
-const CATEGORY: Record<string, string> = { ad: 'Anúncio', tracker: 'Rastreador', malware: 'Golpe ou malware', normal: 'Serviço normal', unsure: 'Incerto' }
+const category = (c: string): string => ({
+  ad: t('Anúncio', 'Ad', 'Anuncio'),
+  tracker: t('Rastreador', 'Tracker', 'Rastreador'),
+  malware: t('Golpe ou malware', 'Scam or malware', 'Estafa o malware'),
+  normal: t('Serviço normal', 'Normal service', 'Servicio normal'),
+  unsure: t('Incerto', 'Unsure', 'Incierto'),
+} as Record<string, string>)[c] ?? c
 
 /** Seal that marks a decision taken by the AI. `reason` shows on hover. */
-export function AiSeal({ block, reason, category }: { block: boolean; reason?: string; category?: string }) {
-  const tip = [category ? CATEGORY[category] ?? category : null, reason].filter(Boolean).join(': ')
+export function AiSeal({ block, reason, category: cat }: { block: boolean; reason?: string; category?: string }) {
+  const tip = [cat ? category(cat) : null, reason].filter(Boolean).join(': ')
   return (
     <span className={`tag tag-ai${block ? '' : ' tag-ai-ok'}`} title={tip || undefined}>
-      {Icons.auto}IA · {block ? 'Bloqueado' : 'Liberado'}
+      {Icons.auto}{t('IA', 'AI', 'IA')} · {block ? t('Bloqueado', 'Blocked', 'Bloqueado') : t('Liberado', 'Allowed', 'Permitido')}
     </span>
   )
 }
@@ -113,11 +119,11 @@ export function ActionTag({ action, reason }: { action: 'allow' | 'block'; reaso
   if (reason.kind === 'ai_block' || reason.kind === 'ai_allow') return <AiSeal block={reason.kind === 'ai_block'} />
   if (action === 'block') {
     const auto = reason.kind === 'auto'
-    return <span className={`tag ${auto ? 'tag-auto' : 'tag-blocked'}`}>{Icons.block}{auto ? 'Automático' : 'Bloqueado'}</span>
+    return <span className={`tag ${auto ? 'tag-auto' : 'tag-blocked'}`}>{Icons.block}{auto ? t('Automático', 'Automatic', 'Automático') : t('Bloqueado', 'Blocked', 'Bloqueado')}</span>
   }
-  if (reason.kind === 'auto_marked') return <span className="tag tag-auto">Suspeito</span>
-  if (reason.kind === 'paused') return <span className="tag tag-auto">{Icons.pause}Pausado</span>
-  return <span className="tag tag-allowed">{Icons.check}Liberado</span>
+  if (reason.kind === 'auto_marked') return <span className="tag tag-auto">{t('Suspeito', 'Suspicious', 'Sospechoso')}</span>
+  if (reason.kind === 'paused') return <span className="tag tag-auto">{Icons.pause}{t('Pausado', 'Paused', 'En pausa')}</span>
+  return <span className="tag tag-allowed">{Icons.check}{t('Liberado', 'Allowed', 'Permitido')}</span>
 }
 
 /** Block / allow buttons for one domain. */
@@ -135,7 +141,7 @@ export function DomainActions({ domain, blocked, onDone }: { domain: string; blo
         // Already like that (409): the click still did what was asked.
         if (!(e instanceof ApiError && e.status === 409)) throw e
       }
-      toast(kind === 'block' ? `${domain} bloqueado` : `${domain} liberado`)
+      toast(kind === 'block' ? t(`${domain} bloqueado`, `${domain} blocked`, `${domain} bloqueado`) : t(`${domain} liberado`, `${domain} allowed`, `${domain} permitido`))
       setIsBlocked(kind === 'block')
       onDone?.(kind)
     } catch (e) {
@@ -145,9 +151,9 @@ export function DomainActions({ domain, blocked, onDone }: { domain: string; blo
     }
   }
   return isBlocked ? (
-    <button className="btn btn-sm" disabled={busy} onClick={() => run('allow')}>{Icons.check}Liberar</button>
+    <button className="btn btn-sm" disabled={busy} onClick={() => run('allow')}>{Icons.check}{t('Liberar', 'Allow', 'Permitir')}</button>
   ) : (
-    <button className="btn btn-sm btn-block" disabled={busy} onClick={() => run('block')}>{Icons.block}Bloquear</button>
+    <button className="btn btn-sm btn-block" disabled={busy} onClick={() => run('block')}>{Icons.block}{t('Bloquear', 'Block', 'Bloquear')}</button>
   )
 }
 
@@ -181,15 +187,15 @@ export function Pager({ pager, more = false, onNext }: { pager: ReturnType<typeo
   return (
     <div className="pager">
       <label className="pager-size">
-        <select className="select" value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Itens por página">
-          {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} por página</option>)}
+        <select className="select" value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label={t('Itens por página', 'Items per page', 'Elementos por página')}>
+          {PAGE_SIZES.map((n) => <option key={n} value={n}>{t(`${n} por página`, `${n} per page`, `${n} por página`)}</option>)}
         </select>
       </label>
-      <span className="pager-count">{from}–{to} de {total}{more ? '+' : ''}</span>
+      <span className="pager-count">{from}–{to} {t('de', 'of', 'de')} {total}{more ? '+' : ''}</span>
       <div className="row" style={{ gap: 4 }}>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Página anterior">{Icons.left}</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label={t('Página anterior', 'Previous page', 'Página anterior')}>{Icons.left}</button>
         <span className="pager-page">{page} / {pages}{more ? '+' : ''}</span>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={!canNext} onClick={() => (page < pages ? setPage(page + 1) : onNext?.())} aria-label="Próxima página">{Icons.right}</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!canNext} onClick={() => (page < pages ? setPage(page + 1) : onNext?.())} aria-label={t('Próxima página', 'Next page', 'Página siguiente')}>{Icons.right}</button>
       </div>
     </div>
   )

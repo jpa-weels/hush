@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Point, TopRow } from '../api'
 import { fmtNum } from '../format'
-import { locale } from '../i18n'
+import { locale, t } from '../i18n'
 
 const H = 220
 const PAD = { l: 44, r: 8, t: 10, b: 26 }
@@ -32,7 +32,7 @@ export function StackedBars({ points, bucket }: { points: Point[]; bucket: 'hour
       ? new Date(ts).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
       : new Date(ts).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' })
 
-  if (points.length === 0) return <div className="empty"><strong>Sem consultas ainda</strong>Os números aparecem assim que os aparelhos usarem o DNS.</div>
+  if (points.length === 0) return <div className="empty"><strong>{t('Sem consultas ainda', 'No queries yet', 'Aún no hay consultas')}</strong>{t('Os números aparecem assim que os aparelhos usarem o DNS.', 'The numbers show up as soon as devices use the DNS.', 'Los números aparecen en cuanto los dispositivos usen el DNS.')}</div>
 
   const iw = W - PAD.l - PAD.r
   const ih = H - PAD.t - PAD.b
@@ -46,21 +46,21 @@ export function StackedBars({ points, bucket }: { points: Point[]; bucket: 'hour
   return (
     <div>
       <div className="row" style={{ marginBottom: 12, fontSize: 12.5, color: 'var(--muted)' }}>
-        <span className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'var(--allowed)' }} />Liberadas</span>
-        <span className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'var(--blocked)' }} />Bloqueadas</span>
+        <span className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'var(--allowed)' }} />{t('Liberadas', 'Allowed', 'Permitidas')}</span>
+        <span className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'var(--blocked)' }} />{t('Bloqueadas', 'Blocked', 'Bloqueadas')}</span>
         <span className="spacer" />
-        <button className="btn btn-ghost btn-sm" onClick={() => setTable(!table)}>{table ? 'Ver gráfico' : 'Ver tabela'}</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => setTable(!table)}>{table ? t('Ver gráfico', 'Show chart', 'Ver gráfico') : t('Ver tabela', 'Show table', 'Ver tabla')}</button>
       </div>
       {table ? (
         <div className="table-wrap" style={{ maxHeight: 260, overflowY: 'auto' }}>
           <table>
-            <thead><tr><th>{bucket === 'hour' ? 'Hora' : 'Dia'}</th><th>Consultas</th><th>Bloqueadas</th></tr></thead>
+            <thead><tr><th>{bucket === 'hour' ? t('Hora', 'Hour', 'Hora') : t('Dia', 'Day', 'Día')}</th><th>{t('Consultas', 'Queries', 'Consultas')}</th><th>{t('Bloqueadas', 'Blocked', 'Bloqueadas')}</th></tr></thead>
             <tbody>{points.map((p) => <tr key={p.ts}><td>{label(p.ts)}</td><td className="num">{fmtNum(p.total)}</td><td className="num">{fmtNum(p.blocked)}</td></tr>)}</tbody>
           </table>
         </div>
       ) : (
         <div style={{ position: 'relative' }} ref={box}>
-          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ display: 'block' }} role="img" aria-label="Consultas liberadas e bloqueadas ao longo do tempo" onMouseLeave={() => setHover(null)}>
+          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ display: 'block' }} role="img" aria-label={t('Consultas liberadas e bloqueadas ao longo do tempo', 'Allowed and blocked queries over time', 'Consultas permitidas y bloqueadas a lo largo del tiempo')} onMouseLeave={() => setHover(null)}>
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,0.07)" />
@@ -94,8 +94,8 @@ export function StackedBars({ points, bucket }: { points: Point[]; bucket: 'hour
               }}
             >
               <div style={{ color: 'var(--muted)', marginBottom: 4 }}>{label(hp.ts)}</div>
-              <div className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'var(--allowed)' }} />Liberadas <b className="num">{fmtNum(hp.total - hp.blocked)}</b></div>
-              <div className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'var(--blocked)' }} />Bloqueadas <b className="num">{fmtNum(hp.blocked)}</b></div>
+              <div className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'var(--allowed)' }} />{t('Liberadas', 'Allowed', 'Permitidas')} <b className="num">{fmtNum(hp.total - hp.blocked)}</b></div>
+              <div className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'var(--blocked)' }} />{t('Bloqueadas', 'Blocked', 'Bloqueadas')} <b className="num">{fmtNum(hp.blocked)}</b></div>
             </div>
           )}
         </div>

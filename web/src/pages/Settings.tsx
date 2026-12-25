@@ -40,7 +40,7 @@ export function SettingsPage() {
       setNets(data.allowed_nets.join('\n'))
     }
   }, [data])
-  if (!s) return <><PageHead title="Configurações" /><ErrorNote error={error} /></>
+  if (!s) return <><PageHead title={t('Configurações', 'Settings', 'Configuración')} /><ErrorNote error={error} /></>
 
   const num = (v: string) => Math.max(0, Math.floor(Number(v) || 0))
   const save = async () => {
@@ -54,14 +54,14 @@ export function SettingsPage() {
     }
     // the AI card shows its own error, if any
     if (saveAi.current && !(await saveAi.current())) return
-    toast('Configurações salvas')
+    toast(t('Configurações salvas', 'Settings saved', 'Configuración guardada'))
   }
 
   const clearHistory = async () => {
-    if (!confirm('Apagar todo o histórico? Some tudo do Realtime, da Dashboard, do Automático e do Uso por aparelho. Não dá para desfazer.')) return
+    if (!confirm(t('Apagar todo o histórico? Some tudo do Realtime, da Dashboard, do Automático e do Uso por aparelho. Não dá para desfazer.', 'Delete the whole history? Everything in Realtime, the Dashboard, Automatic and Usage by device goes away. This cannot be undone.', '¿Borrar todo el historial? Se va todo de Realtime, la Dashboard, Automático y Uso por dispositivo. No se puede deshacer.'))) return
     try {
       await api('/history', { method: 'DELETE' })
-      toast('Histórico apagado')
+      toast(t('Histórico apagado', 'History deleted', 'Historial borrado'))
     } catch (e) {
       setSaveError((e as Error).message)
     }
@@ -69,9 +69,9 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHead title="Ajustes do" accent="servidor" lede="Ajustes do servidor. O padrão já serve para a maioria das casas.">
+      <PageHead title={t('Ajustes do', 'Server', 'Ajustes del')} accent={t('servidor', 'settings', 'servidor')} lede={t('Ajustes do servidor. O padrão já serve para a maioria das casas.', 'Server settings. The defaults work for most homes.', 'Ajustes del servidor. Lo predeterminado sirve para la mayoría de las casas.')}>
         <Seg label={t('Aba', 'Tab', 'Pestaña')} value={tab} onChange={setTab} options={tabs()} />
-        <button className="btn btn-solid" onClick={save}>{Icons.check}Salvar</button>
+        <button className="btn btn-solid" onClick={save}>{Icons.check}{t('Salvar', 'Save', 'Guardar')}</button>
       </PageHead>
       <ErrorNote error={saveError} />
       {/* every tab stays mounted, so what was typed in one survives a visit to another */}
@@ -81,57 +81,57 @@ export function SettingsPage() {
       <div className="grid grid-2 appear" hidden={tab !== 'security'} style={{ marginTop: saveError ? 14 : 0 }}>
         <PasswordCard />
         <div className="card stack">
-          <h2 className="section">Bloqueio</h2>
+          <h2 className="section">{t('Bloqueio', 'Blocking', 'Bloqueo')}</h2>
           <div className="field">
-            <label>Resposta para domínio bloqueado</label>
-            <Seg label="Resposta" value={s.blocking_mode} onChange={(blocking_mode) => setS({ ...s, blocking_mode })} options={[['null_ip', 'Endereço vazio (0.0.0.0)'], ['nxdomain', 'Domínio não existe']]} />
-            <span className="hint">Endereço vazio é mais rápido e os apps não ficam tentando de novo.</span>
+            <label>{t('Resposta para domínio bloqueado', 'Answer for a blocked domain', 'Respuesta para dominio bloqueado')}</label>
+            <Seg label={t('Resposta', 'Answer', 'Respuesta')} value={s.blocking_mode} onChange={(blocking_mode) => setS({ ...s, blocking_mode })} options={[['null_ip', t('Endereço vazio (0.0.0.0)', 'Empty address (0.0.0.0)', 'Dirección vacía (0.0.0.0)')], ['nxdomain', t('Domínio não existe', 'Domain does not exist', 'El dominio no existe')]]} />
+            <span className="hint">{t('Endereço vazio é mais rápido e os apps não ficam tentando de novo.', 'Empty address is faster and apps do not keep retrying.', 'La dirección vacía es más rápida y las apps no se quedan reintentando.')}</span>
           </div>
           <div className="field">
-            <label htmlFor="iv">Atualizar listas a cada (horas)</label>
+            <label htmlFor="iv">{t('Atualizar listas a cada (horas)', 'Update lists every (hours)', 'Actualizar listas cada (horas)')}</label>
             <input id="iv" className="input num" type="number" min={1} value={s.list_interval_h} onChange={(e) => setS({ ...s, list_interval_h: num(e.target.value) })} />
           </div>
           <div className="field">
-            <label htmlFor="tz">Fuso horário dos horários de Categorias</label>
+            <label htmlFor="tz">{t('Fuso horário dos horários de Categorias', 'Time zone for the Categories schedules', 'Zona horaria de los horarios de Categorías')}</label>
             <select id="tz" className="select" value={s.tz_offset_min} onChange={(e) => setS({ ...s, tz_offset_min: Number(e.target.value) })}>
               {TIMEZONES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
-            <span className="hint">O bloqueio e a liberação por horário seguem este relógio.</span>
+            <span className="hint">{t('O bloqueio e a liberação por horário seguem este relógio.', 'Blocking and allowing by schedule follow this clock.', 'El bloqueo y el permiso por horario siguen este reloj.')}</span>
           </div>
         </div>
         <div className="card stack">
-          <h2 className="section">Segurança</h2>
+          <h2 className="section">{t('Segurança', 'Security', 'Seguridad')}</h2>
           <div className="field">
-            <label htmlFor="nets">Faixas de IP que podem usar o DNS</label>
+            <label htmlFor="nets">{t('Faixas de IP que podem usar o DNS', 'IP ranges that may use the DNS', 'Rangos de IP que pueden usar el DNS')}</label>
             <textarea id="nets" className="input" style={{ height: 150, padding: 10, fontFamily: 'ui-monospace, monospace', fontSize: 12.5 }} value={nets} onChange={(e) => setNets(e.target.value)} />
-            <span className="hint">Uma por linha. O padrão cobre só a rede da casa, para ninguém de fora usar seu servidor.</span>
+            <span className="hint">{t('Uma por linha. O padrão cobre só a rede da casa, para ninguém de fora usar seu servidor.', 'One per line. The default covers only the home network, so no outsider uses your server.', 'Uno por línea. Lo predeterminado cubre solo la red de la casa, para que nadie de afuera use tu servidor.')}</span>
           </div>
           <div className="field">
-            <label htmlFor="rl">Limite por aparelho (consultas a cada 10 segundos)</label>
+            <label htmlFor="rl">{t('Limite por aparelho (consultas a cada 10 segundos)', 'Limit per device (queries every 10 seconds)', 'Límite por dispositivo (consultas cada 10 segundos)')}</label>
             <input id="rl" className="input num" type="number" min={1} value={s.rate_limit} onChange={(e) => setS({ ...s, rate_limit: num(e.target.value) })} />
           </div>
         </div>
       </div>
       <div className="appear" hidden={tab !== 'history'} style={ONE}>
         <div className="card stack">
-          <h2 className="section">Histórico</h2>
+          <h2 className="section">{t('Histórico', 'History', 'Historial')}</h2>
           <div className="field">
-            <label htmlFor="rd">Guardar consultas por (dias)</label>
+            <label htmlFor="rd">{t('Guardar consultas por (dias)', 'Keep queries for (days)', 'Guardar consultas por (días)')}</label>
             <input id="rd" className="input num" type="number" min={1} value={s.retention_days} onChange={(e) => setS({ ...s, retention_days: num(e.target.value) })} />
           </div>
           <div className="field">
-            <label>Janela da página Sites (segundos antes e depois)</label>
+            <label>{t('Janela da página Sites (segundos antes e depois)', 'Sites page window (seconds before and after)', 'Ventana de la página Sitios (segundos antes y después)')}</label>
             <div className="row">
-              <input className="input num" style={{ width: 90 }} type="number" min={0} aria-label="Segundos antes" value={s.sites_window[0]} onChange={(e) => setS({ ...s, sites_window: [num(e.target.value), s.sites_window[1]] })} />
-              <input className="input num" style={{ width: 90 }} type="number" min={1} aria-label="Segundos depois" value={s.sites_window[1]} onChange={(e) => setS({ ...s, sites_window: [s.sites_window[0], num(e.target.value)] })} />
+              <input className="input num" style={{ width: 90 }} type="number" min={0} aria-label={t('Segundos antes', 'Seconds before', 'Segundos antes')} value={s.sites_window[0]} onChange={(e) => setS({ ...s, sites_window: [num(e.target.value), s.sites_window[1]] })} />
+              <input className="input num" style={{ width: 90 }} type="number" min={1} aria-label={t('Segundos depois', 'Seconds after', 'Segundos después')} value={s.sites_window[1]} onChange={(e) => setS({ ...s, sites_window: [s.sites_window[0], num(e.target.value)] })} />
             </div>
-            <span className="hint">Tudo o que o aparelho pediu nesse intervalo conta como parte do site.</span>
+            <span className="hint">{t('Tudo o que o aparelho pediu nesse intervalo conta como parte do site.', 'Everything the device asked for in this interval counts as part of the site.', 'Todo lo que pidió el dispositivo en ese intervalo cuenta como parte del sitio.')}</span>
           </div>
           <div className="field">
             <div>
-              <button type="button" className="btn btn-block" onClick={clearHistory}>{Icons.trash}Limpar histórico</button>
+              <button type="button" className="btn btn-block" onClick={clearHistory}>{Icons.trash}{t('Limpar histórico', 'Clear history', 'Borrar historial')}</button>
             </div>
-            <span className="hint">Apaga as consultas guardadas e os números da Dashboard. Regras, listas e aparelhos continuam.</span>
+            <span className="hint">{t('Apaga as consultas guardadas e os números da Dashboard. Regras, listas e aparelhos continuam.', 'Deletes the saved queries and the Dashboard numbers. Rules, lists and devices stay.', 'Borra las consultas guardadas y los números de la Dashboard. Reglas, listas y dispositivos siguen.')}</span>
           </div>
         </div>
       </div>
@@ -155,14 +155,14 @@ function PasswordCard() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (next.length < 8) return setErr('A nova senha precisa ter pelo menos 8 caracteres')
-    if (next !== again) return setErr('As duas senhas novas não são iguais')
+    if (next.length < 8) return setErr(t('A nova senha precisa ter pelo menos 8 caracteres', 'The new password needs at least 8 characters', 'La nueva contraseña necesita al menos 8 caracteres'))
+    if (next !== again) return setErr(t('As duas senhas novas não são iguais', 'The two new passwords are not the same', 'Las dos contraseñas nuevas no son iguales'))
     setBusy(true)
     try {
       await api('/auth/password', { method: 'POST', body: { current, new: next } })
       setErr(null)
       setCurrent(''); setNext(''); setAgain('')
-      toast('Senha trocada. Outros aparelhos vão precisar entrar de novo')
+      toast(t('Senha trocada. Outros aparelhos vão precisar entrar de novo', 'Password changed. Other devices will need to sign in again', 'Contraseña cambiada. Los otros dispositivos tendrán que entrar de nuevo'))
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -172,22 +172,22 @@ function PasswordCard() {
 
   return (
     <form className="card stack" onSubmit={submit}>
-      <h2 className="section">Senha do painel</h2>
+      <h2 className="section">{t('Senha do painel', 'Panel password', 'Contraseña del panel')}</h2>
       <ErrorNote error={err} />
       <div className="field">
-        <label htmlFor="pw-cur">Senha atual</label>
+        <label htmlFor="pw-cur">{t('Senha atual', 'Current password', 'Contraseña actual')}</label>
         <input id="pw-cur" className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
       </div>
       <div className="field">
-        <label htmlFor="pw-new">Nova senha</label>
+        <label htmlFor="pw-new">{t('Nova senha', 'New password', 'Nueva contraseña')}</label>
         <input id="pw-new" className="input" type="password" autoComplete="new-password" minLength={8} value={next} onChange={(e) => setNext(e.target.value)} required />
       </div>
       <div className="field">
-        <label htmlFor="pw-again">Repita a nova senha</label>
+        <label htmlFor="pw-again">{t('Repita a nova senha', 'Repeat the new password', 'Repite la nueva contraseña')}</label>
         <input id="pw-again" className="input" type="password" autoComplete="new-password" minLength={8} value={again} onChange={(e) => setAgain(e.target.value)} required />
-        <span className="hint">Pelo menos 8 caracteres. Os outros aparelhos saem do painel e entram com a senha nova.</span>
+        <span className="hint">{t('Pelo menos 8 caracteres. Os outros aparelhos saem do painel e entram com a senha nova.', 'At least 8 characters. Other devices leave the panel and sign in with the new password.', 'Al menos 8 caracteres. Los otros dispositivos salen del panel y entran con la contraseña nueva.')}</span>
       </div>
-      <div><button className="btn btn-solid" disabled={busy}>{Icons.check}Trocar senha</button></div>
+      <div><button className="btn btn-solid" disabled={busy}>{Icons.check}{t('Trocar senha', 'Change password', 'Cambiar contraseña')}</button></div>
     </form>
   )
 }
@@ -228,7 +228,7 @@ function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<bo
     try {
       const r = await api<{ models: string[] }>('/ai/models')
       setModels(r.models)
-      setModelsNote(r.models.length ? null : 'A conta não devolveu nenhum modelo de texto.')
+      setModelsNote(r.models.length ? null : t('A conta não devolveu nenhum modelo de texto.', 'The account returned no text model.', 'La cuenta no devolvió ningún modelo de texto.'))
     } catch (e) {
       setModelsNote((e as Error).message)
     }
@@ -261,7 +261,7 @@ function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<bo
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (await save()) toast('Configurações salvas')
+    if (await save()) toast(t('Configurações salvas', 'Settings saved', 'Configuración guardada'))
   }
 
   /** The switch saves right away; only the on/off changes, the rest waits for Salvar. */
@@ -271,7 +271,7 @@ function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<bo
     try {
       await api('/ai', { method: 'PUT', body: { enabled: on, model: info.data?.model || model } })
       setErr(null)
-      toast(on ? 'IA ligada' : 'IA desligada')
+      toast(on ? t('IA ligada', 'AI on', 'IA activada') : t('IA desligada', 'AI off', 'IA desactivada'))
       info.reload()
     } catch (e) {
       setEnabled(!on)
@@ -281,15 +281,15 @@ function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<bo
     }
   }
   const removeKey = async () => {
-    if (!confirm('Apagar a chave da OpenAI? A IA para de analisar.')) return
+    if (!confirm(t('Apagar a chave da OpenAI? A IA para de analisar.', 'Delete the OpenAI key? The AI stops reviewing.', '¿Borrar la clave de OpenAI? La IA deja de analizar.'))) return
     await api('/ai', { method: 'PUT', body: { enabled: false, model, api_key: '' } }).catch((e) => setErr(e.message))
     setModels([])
     info.reload()
   }
   const clearVerdicts = async () => {
-    if (!confirm('Apagar todas as análises da IA? Os domínios voltam a ser analisados quando aparecerem de novo.')) return
+    if (!confirm(t('Apagar todas as análises da IA? Os domínios voltam a ser analisados quando aparecerem de novo.', 'Delete all AI reviews? The domains are reviewed again when they show up again.', '¿Borrar todos los análisis de la IA? Los dominios se vuelven a analizar cuando aparezcan de nuevo.'))) return
     await api('/ai/verdicts', { method: 'DELETE' }).catch((e) => setErr(e.message))
-    toast('Análises da IA apagadas')
+    toast(t('Análises da IA apagadas', 'AI reviews deleted', 'Análisis de la IA borrados'))
     info.reload()
   }
 
@@ -297,35 +297,37 @@ function AiCard({ saveRef }: { saveRef: React.MutableRefObject<(() => Promise<bo
   return (
     <form className="card stack" onSubmit={submit}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 className="section" style={{ margin: 0 }}>Inteligência artificial (OpenAI)</h2>
+        <h2 className="section" style={{ margin: 0 }}>{t('Inteligência artificial (OpenAI)', 'Artificial intelligence (OpenAI)', 'Inteligencia artificial (OpenAI)')}</h2>
         <label className="row" style={{ gap: 8, fontSize: 13, color: 'var(--muted)' }}>
-          <Switch checked={enabled} onChange={toggle} disabled={busy} label="Usar a IA" />Usar a IA
+          <Switch checked={enabled} onChange={toggle} disabled={busy} label={t('Usar a IA', 'Use the AI', 'Usar la IA')} />{t('Usar a IA', 'Use the AI', 'Usar la IA')}
         </label>
       </div>
       <p className="dim" style={{ fontSize: 13 }}>
-        A IA confere o que o Automático bloqueia e analisa as gravações da página Sites. Vão para a OpenAI só os nomes dos domínios, nunca os aparelhos nem os IPs.
+        {t('A IA confere o que o Automático bloqueia e analisa as gravações da página Sites. Vão para a OpenAI só os nomes dos domínios, nunca os aparelhos nem os IPs.', 'The AI checks what Automatic blocks and reviews the recordings from the Sites page. Only domain names go to OpenAI, never the devices or the IPs.', 'La IA revisa lo que bloquea Automático y analiza las grabaciones de la página Sitios. A OpenAI solo van los nombres de los dominios, nunca los dispositivos ni las IP.')}
       </p>
       <ErrorNote error={err ?? info.error} />
       <div className="field">
-        <label htmlFor="ai-key">Chave da API</label>
+        <label htmlFor="ai-key">{t('Chave da API', 'API key', 'Clave de la API')}</label>
         <PasswordInput id="ai-key" autoComplete="off" required={false} value={key} onChange={setKey}
-          placeholder={d?.key_set ? `Salva (${d.key_hint}). Cole outra para trocar` : 'sk-...'} />
+          placeholder={d?.key_set ? t(`Salva (${d.key_hint}). Cole outra para trocar`, `Saved (${d.key_hint}). Paste another to replace it`, `Guardada (${d.key_hint}). Pega otra para cambiarla`) : 'sk-...'} />
         <span className="hint">
-          Crie em platform.openai.com, em API keys.{' '}
-          {d?.key_set && <button type="button" className="link-btn" onClick={removeKey}>Apagar a chave salva</button>}
+          {t('Crie em platform.openai.com, em API keys.', 'Create it at platform.openai.com, under API keys.', 'Créala en platform.openai.com, en API keys.')}{' '}
+          {d?.key_set && <button type="button" className="link-btn" onClick={removeKey}>{t('Apagar a chave salva', 'Delete the saved key', 'Borrar la clave guardada')}</button>}
         </span>
       </div>
       <div className="field">
-        <label htmlFor="ai-model">Modelo</label>
+        <label htmlFor="ai-model">{t('Modelo', 'Model', 'Modelo')}</label>
         <input id="ai-model" className="input" list="ai-models" value={model} onChange={(e) => setModel(e.target.value)} required />
         <datalist id="ai-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
-        <span className="hint">{modelsNote ?? (models.length ? `${models.length} modelos disponíveis na sua conta. O gpt-6-luna é o mais barato para isso.` : 'O gpt-6-luna é o mais barato para isso. Salve a chave para ver os modelos da sua conta.')}</span>
+        <span className="hint">{modelsNote ?? (models.length
+          ? t(`${models.length} modelos disponíveis na sua conta. O gpt-6-luna é o mais barato para isso.`, `${models.length} models available on your account. gpt-6-luna is the cheapest for this.`, `${models.length} modelos disponibles en tu cuenta. gpt-6-luna es el más barato para esto.`)
+          : t('O gpt-6-luna é o mais barato para isso. Salve a chave para ver os modelos da sua conta.', 'gpt-6-luna is the cheapest for this. Save the key to see the models on your account.', 'gpt-6-luna es el más barato para esto. Guarda la clave para ver los modelos de tu cuenta.'))}</span>
       </div>
       {d && d.key_set && (
         <p className="dim" style={{ fontSize: 13 }}>
-          {d.verdicts} domínios analisados{d.pending ? `, ${d.pending} na fila` : ''}.{' '}
-          {d.verdicts > 0 && <button type="button" className="link-btn" onClick={clearVerdicts}>Apagar análises</button>}
-          {d.last_error && <span className="error-text" style={{ display: 'block', marginTop: 4 }}>Último erro: {d.last_error}</span>}
+          {t(`${d.verdicts} domínios analisados`, `${d.verdicts} domains reviewed`, `${d.verdicts} dominios analizados`)}{d.pending ? t(`, ${d.pending} na fila`, `, ${d.pending} in the queue`, `, ${d.pending} en la cola`) : ''}.{' '}
+          {d.verdicts > 0 && <button type="button" className="link-btn" onClick={clearVerdicts}>{t('Apagar análises', 'Delete reviews', 'Borrar análisis')}</button>}
+          {d.last_error && <span className="error-text" style={{ display: 'block', marginTop: 4 }}>{t('Último erro:', 'Last error:', 'Último error:')} {d.last_error}</span>}
         </p>
       )}
       {d && <Spending info={d} rate={d.usd_brl} />}
@@ -393,7 +395,7 @@ function BackupCard() {
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
       const d = new Date()
-      a.download = `hush-configuracao-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`
+      a.download = `${t('hush-configuracao', 'hush-settings', 'hush-configuracion')}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`
       a.click()
       URL.revokeObjectURL(a.href)
     } catch (e) {
@@ -408,13 +410,13 @@ function BackupCard() {
     try {
       data = JSON.parse(await file.text())
     } catch {
-      return setErr('Esse arquivo não é uma configuração do Hush')
+      return setErr(t('Esse arquivo não é uma configuração do Hush', 'This file is not a Hush configuration', 'Este archivo no es una configuración de Hush'))
     }
-    if (!confirm('Restaurar essa configuração? As regras, listas, DNS de saída, categorias, horários e perfis de agora serão trocados pelos do arquivo. A senha e a chave da OpenAI continuam as mesmas.')) return
+    if (!confirm(t('Restaurar essa configuração? As regras, listas, DNS de saída, categorias, horários e perfis de agora serão trocados pelos do arquivo. A senha e a chave da OpenAI continuam as mesmas.', 'Restore this configuration? The current rules, lists, upstream DNS, categories, schedules and profiles will be replaced by the ones in the file. The password and the OpenAI key stay the same.', '¿Restaurar esta configuración? Las reglas, listas, DNS de salida, categorías, horarios y perfiles actuales se cambiarán por los del archivo. La contraseña y la clave de OpenAI siguen iguales.'))) return
     setBusy(true)
     try {
       await api('/backup', { method: 'POST', body: data })
-      toast('Configuração restaurada')
+      toast(t('Configuração restaurada', 'Configuration restored', 'Configuración restaurada'))
       setTimeout(() => window.location.reload(), 800)
     } catch (e) {
       setErr((e as Error).message)
@@ -424,15 +426,15 @@ function BackupCard() {
 
   return (
     <div className="card stack">
-      <h2 className="section">Backup</h2>
+      <h2 className="section">{t('Backup', 'Backup', 'Copia de seguridad')}</h2>
       <p className="dim" style={{ margin: 0, fontSize: 13 }}>
-        Guarde toda a configuração num arquivo: regras, listas, DNS de saída, nomes dos aparelhos, categorias, horários, perfis e estes ajustes. Use para trocar de máquina ou voltar atrás. A senha e a chave da OpenAI não vão no arquivo.
+        {t('Guarde toda a configuração num arquivo: regras, listas, DNS de saída, nomes dos aparelhos, categorias, horários, perfis e estes ajustes. Use para trocar de máquina ou voltar atrás. A senha e a chave da OpenAI não vão no arquivo.', 'Save the whole configuration in a file: rules, lists, upstream DNS, device names, categories, schedules, profiles and these settings. Use it to move to another machine or to go back. The password and the OpenAI key are not in the file.', 'Guarda toda la configuración en un archivo: reglas, listas, DNS de salida, nombres de los dispositivos, categorías, horarios, perfiles y estos ajustes. Úsalo para cambiar de máquina o volver atrás. La contraseña y la clave de OpenAI no van en el archivo.')}
       </p>
       <ErrorNote error={err} />
       <div className="row" style={{ gap: 8 }}>
-        <button className="btn btn-solid" onClick={download}>Baixar configuração</button>
+        <button className="btn btn-solid" onClick={download}>{t('Baixar configuração', 'Download configuration', 'Descargar configuración')}</button>
         <label className={`btn${busy ? ' disabled' : ''}`}>
-          {busy ? 'Restaurando...' : 'Restaurar de um arquivo'}
+          {busy ? t('Restaurando...', 'Restoring...', 'Restaurando...') : t('Restaurar de um arquivo', 'Restore from a file', 'Restaurar desde un archivo')}
           <input type="file" accept="application/json,.json" hidden disabled={busy} onChange={(e) => { restore(e.target.files?.[0]); e.target.value = '' }} />
         </label>
       </div>

@@ -4,6 +4,7 @@ import { ActionTag, DomainActions, Empty, ErrorNote, PageHead, Pager, Switch, re
 import { fmtTime, qtypeName } from '../format'
 import { clientLabel, useClients, useListNames } from '../hooks'
 import { Icons } from '../icons'
+import { t } from '../i18n'
 
 /** Rows kept while live; older ones come back with the arrows. */
 const MAX_LIVE = 1000
@@ -60,7 +61,7 @@ export function LogPage() {
       if (f.q && !ev.domain.includes(f.q.trim().toLowerCase())) return
       setRows((r) => [{ ...ev, client: String(ev.client), client_name: null }, ...r].slice(0, MAX_LIVE))
     }
-    es.onerror = () => setError('A conexão ao vivo caiu. Tentando de novo.')
+    es.onerror = () => setError(t('A conexão ao vivo caiu. Tentando de novo.', 'The live connection dropped. Trying again.', 'La conexión en vivo se cayó. Intentando de nuevo.'))
     es.onopen = () => setError(null)
     return () => es.close()
   }, [live, client])
@@ -76,31 +77,31 @@ export function LogPage() {
 
   return (
     <>
-      <PageHead title="Cada consulta," accent="em tempo real" lede="Veja o que cada aparelho pediu e bloqueie com um clique.">
+      <PageHead title={t('Cada consulta,', 'Every query,', 'Cada consulta,')} accent={t('em tempo real', 'in real time', 'en tiempo real')} lede={t('Veja o que cada aparelho pediu e bloqueie com um clique.', 'See what each device asked for and block it with one click.', 'Mira lo que pidió cada dispositivo y bloquéalo con un clic.')}>
         <label className="row" style={{ gap: 8, fontSize: 13, color: 'var(--muted)' }}>
-          <Switch checked={live} onChange={(v) => { setLive(v); if (v) pager.setPage(1) }} label="Ao vivo" />Ao vivo
+          <Switch checked={live} onChange={(v) => { setLive(v); if (v) pager.setPage(1) }} label={t('Ao vivo', 'Live', 'En vivo')} />{t('Ao vivo', 'Live', 'En vivo')}
         </label>
       </PageHead>
       <div className="row" style={{ marginBottom: 14 }}>
         <div className="row" style={{ position: 'relative', flex: '1 1 240px', gap: 0 }}>
           <span style={{ position: 'absolute', left: 10, width: 16, color: 'var(--faint)', display: 'flex' }}>{Icons.search}</span>
-          <input className="input" style={{ paddingLeft: 34, width: '100%' }} placeholder="Buscar domínio" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar domínio" />
+          <input className="input" style={{ paddingLeft: 34, width: '100%' }} placeholder={t('Buscar domínio', 'Search domain', 'Buscar dominio')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Buscar domínio', 'Search domain', 'Buscar dominio')} />
         </div>
-        <select className="select" value={client} onChange={(e) => setClient(e.target.value)} aria-label="Aparelho">
-          <option value="">Todos os aparelhos</option>
+        <select className="select" value={client} onChange={(e) => setClient(e.target.value)} aria-label={t('Aparelho', 'Device', 'Dispositivo')}>
+          <option value="">{t('Todos os aparelhos', 'All devices', 'Todos los dispositivos')}</option>
           {clients.map((c) => <option key={c.ip} value={c.ip}>{c.name ? `${c.name} (${c.ip})` : c.ip}</option>)}
         </select>
         <label className="row" style={{ gap: 8, fontSize: 13, color: 'var(--muted)' }}>
-          <Switch checked={onlyBlocked} onChange={setOnlyBlocked} label="Só bloqueados" />Só bloqueados
+          <Switch checked={onlyBlocked} onChange={setOnlyBlocked} label={t('Só bloqueados', 'Blocked only', 'Solo bloqueados')} />{t('Só bloqueados', 'Blocked only', 'Solo bloqueados')}
         </label>
       </div>
       <ErrorNote error={error} />
       <div className="table-wrap appear" style={{ marginTop: error ? 14 : 0 }}>
         {rows.length === 0 ? (
-          <Empty title="Nenhuma consulta encontrada">Mude os filtros ou espere os aparelhos usarem a internet.</Empty>
+          <Empty title={t('Nenhuma consulta encontrada', 'No query found', 'No se encontró ninguna consulta')}>{t('Mude os filtros ou espere os aparelhos usarem a internet.', 'Change the filters or wait for devices to use the internet.', 'Cambia los filtros o espera a que los dispositivos usen internet.')}</Empty>
         ) : (
           <table>
-            <thead><tr><th>Hora</th><th>Aparelho</th><th>Domínio</th><th>Tipo</th><th>Situação</th><th>Motivo</th><th>Tempo</th><th /></tr></thead>
+            <thead><tr><th>{t('Hora', 'Time', 'Hora')}</th><th>{t('Aparelho', 'Device', 'Dispositivo')}</th><th>{t('Domínio', 'Domain', 'Dominio')}</th><th>{t('Tipo', 'Type', 'Tipo')}</th><th>{t('Situação', 'Status', 'Estado')}</th><th>{t('Motivo', 'Reason', 'Motivo')}</th><th>{t('Tempo', 'Duration', 'Duración')}</th><th /></tr></thead>
             <tbody>
               {pager.slice.map((r, i) => {
                 const v = view(r)
