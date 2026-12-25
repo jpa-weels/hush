@@ -12,10 +12,11 @@ use serde_json::{json, Value};
 use super::auth::AuthUser;
 use super::{ApiError, ApiResult, ApiState};
 use crate::ai::{self, AiSettings, Source, Verdict};
+use crate::i18n::{text_of, Text};
 
-const NEED_KEY: &str = "Ligue a IA e cole a chave da OpenAI em Configurações";
+const NEED_KEY: Text = Text::new("Ligue a IA e cole a chave da OpenAI em Configurações", "Turn on the AI and paste the OpenAI key in Settings", "Activa la IA y pega la clave de OpenAI en Configuración");
 
-fn bad(msg: &str) -> ApiError {
+fn bad(msg: Text) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, msg)
 }
 
@@ -57,7 +58,7 @@ pub struct AiPut {
 pub async fn ai_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<AiPut>) -> ApiResult<StatusCode> {
     let model = b.model.trim().to_string();
     if model.is_empty() {
-        return Err(bad("Escolha um modelo"));
+        return Err(bad(Text::new("Escolha um modelo", "Choose a model", "Elige un modelo")));
     }
     let current = api.app.ai.settings();
     let api_key = b.api_key.map(|k| k.trim().to_string()).unwrap_or_else(|| current.api_key.clone());
@@ -68,9 +69,9 @@ pub async fn ai_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json
 pub async fn ai_models(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Value>> {
     let key = api.app.ai.settings().api_key.clone();
     if key.trim().is_empty() {
-        return Err(bad("Cole a chave da OpenAI primeiro"));
+        return Err(bad(Text::new("Cole a chave da OpenAI primeiro", "Paste the OpenAI key first", "Pega primero la clave de OpenAI")));
     }
-    let models = ai::list_models(&key).await.map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
+    let models = ai::list_models(&key).await.map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, text_of(&e)))?;
     Ok(Json(json!({ "models": models })))
 }
 
@@ -85,11 +86,11 @@ pub async fn ai_review(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): J
         return Err(bad(NEED_KEY));
     }
     if b.domains.len() > 2000 {
-        return Err(bad("Domínios demais de uma vez"));
+        return Err(bad(Text::new("Domínios demais de uma vez", "Too many domains at once", "Demasiados dominios a la vez")));
     }
     let verdicts = ai::review(&api.app, b.domains, Source::Recording)
         .await
-        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
+        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, text_of(&e)))?;
     Ok(Json(verdicts))
 }
 
@@ -120,7 +121,7 @@ pub async fn ai_review_auto(_: AuthUser, State(api): State<Arc<ApiState>>) -> Ap
     if n > 0 {
         ai::review(&api.app, todo, Source::Auto)
             .await
-            .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("{e:#}")))?;
+            .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, text_of(&e)))?;
     }
     Ok(Json(json!({ "reviewed": n })))
 }

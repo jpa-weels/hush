@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Text;
 use crate::state::AppState;
 
 pub struct Service {
@@ -312,31 +313,31 @@ fn card_of(service: &str) -> Option<&'static Card> {
     CATALOG.iter().find(|c| c.services.iter().any(|s| s.id == service))
 }
 
-pub fn validate_with(s: &Schedule, groups: &[Group]) -> Result<(), &'static str> {
+pub fn validate_with(s: &Schedule, groups: &[Group]) -> Result<(), Text> {
     let card = CATALOG.iter().any(|c| c.id == s.target);
     match find(&s.target) {
-        Some(svc) if svc.list.is_some() => return Err("A lista NSFW não tem horário: ela segue o botão"),
-        None if !card => return Err("Cartão ou serviço desconhecido"),
+        Some(svc) if svc.list.is_some() => return Err(Text::new("A lista NSFW não tem horário: ela segue o botão", "The NSFW list has no schedule: it follows the switch", "La lista NSFW no tiene horario: sigue el interruptor")),
+        None if !card => return Err(Text::new("Cartão ou serviço desconhecido", "Unknown card or service", "Tarjeta o servicio desconocido")),
         _ => {}
     }
     if s.days.is_empty() || s.days.iter().any(|d| !(1..=7).contains(d)) {
-        return Err("Escolha pelo menos um dia da semana");
+        return Err(Text::new("Escolha pelo menos um dia da semana", "Choose at least one day of the week", "Elige al menos un día de la semana"));
     }
     let (from, to) = match (parse_hhmm(&s.from), parse_hhmm(&s.to)) {
         (Some(f), Some(t)) => (f, t),
-        _ => return Err("Horário inválido. Use HH:MM"),
+        _ => return Err(Text::new("Horário inválido. Use HH:MM", "Invalid time. Use HH:MM", "Hora no válida. Usa HH:MM")),
     };
     if from == 24 * 60 {
-        return Err("O início não pode ser 24:00");
+        return Err(Text::new("O início não pode ser 24:00", "The start cannot be 24:00", "El inicio no puede ser 24:00"));
     }
     if from == to {
-        return Err("O início e o fim não podem ser iguais");
+        return Err(Text::new("O início e o fim não podem ser iguais", "The start and the end cannot be the same", "El inicio y el fin no pueden ser iguales"));
     }
     for d in &s.devices {
         match d.strip_prefix(GROUP_PREFIX) {
-            Some(id) if !groups.iter().any(|g| g.id == id) => return Err("Esse perfil não existe mais"),
+            Some(id) if !groups.iter().any(|g| g.id == id) => return Err(Text::new("Esse perfil não existe mais", "This profile no longer exists", "Ese perfil ya no existe")),
             Some(_) => {}
-            None if !crate::devices::valid_key(d) => return Err("Aparelho inválido"),
+            None if !crate::devices::valid_key(d) => return Err(Text::new("Aparelho inválido", "Invalid device", "Dispositivo no válido")),
             None => {}
         }
     }

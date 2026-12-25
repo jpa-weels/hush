@@ -71,6 +71,24 @@ impl Text {
     }
 }
 
+/// A [`Text`] carried inside an `anyhow::Error`, for failures a person reads.
+#[derive(Debug)]
+pub struct Msg(pub Text);
+
+impl std::fmt::Display for Msg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.pt)
+    }
+}
+
+impl std::error::Error for Msg {}
+
+/// The message of an error: its [`Msg`] when it has one, otherwise the error
+/// as it is (messages from other programs are not translated).
+pub fn text_of(e: &anyhow::Error) -> Text {
+    e.chain().find_map(|c| c.downcast_ref::<Msg>()).map(|m| m.0.clone()).unwrap_or_else(|| Text::same(format!("{e:#}")))
+}
+
 /// `tx!("{n} sites", "{n} sites", "{n} sitios")`: a [`Text`] built with `format!`.
 #[macro_export]
 macro_rules! tx {

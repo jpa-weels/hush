@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use super::auth::AuthUser;
 use super::{ApiError, ApiResult, ApiState};
 use crate::categories::{self, Group, Schedule, CATALOG, GROUP_PREFIX};
+use crate::i18n::Text;
 use crate::state::AppState;
 use crate::updater::{rebuild_engine, update_list};
 
@@ -58,7 +59,7 @@ pub struct Toggle {
 pub async fn categories_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<Toggle>) -> ApiResult<StatusCode> {
     let mut found = Vec::new();
     for id in &b.services {
-        found.push(categories::find(id).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Serviço desconhecido"))?);
+        found.push(categories::find(id).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, Text::new("Serviço desconhecido", "Unknown service", "Servicio desconocido")))?);
     }
     let mut on = categories::enabled(&api.app).await?;
     for s in &found {
@@ -109,7 +110,7 @@ pub async fn schedules_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b
         new.push(s);
     }
     if new.is_empty() && !CATALOG.iter().any(|c| c.id == b.target) && categories::find(&b.target).is_none() {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Cartão ou serviço desconhecido"));
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, Text::new("Cartão ou serviço desconhecido", "Unknown card or service", "Tarjeta o servicio desconocido")));
     }
     let mut all = categories::schedules(&api.app).await?;
     all.retain(|s| s.target != b.target);
@@ -164,20 +165,20 @@ pub struct GroupsPut {
 /// Replaces every profile. A rule that named a deleted profile loses it, and
 /// goes away when it named nothing else.
 pub async fn groups_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<GroupsPut>) -> ApiResult<Json<Vec<Group>>> {
-    let bad = |m: &str| ApiError::new(StatusCode::BAD_REQUEST, m);
+    let bad = |m: Text| ApiError::new(StatusCode::BAD_REQUEST, m);
     let mut out: Vec<Group> = Vec::new();
     let stamp = categories::now_ms();
     for (i, g) in b.groups.into_iter().enumerate() {
         let name = g.name.trim().to_string();
         if name.is_empty() {
-            return Err(bad("Dê um nome para o perfil"));
+            return Err(bad(Text::new("Dê um nome para o perfil", "Give the profile a name", "Ponle un nombre al perfil")));
         }
         if out.iter().any(|o| o.name.to_lowercase() == name.to_lowercase()) {
-            return Err(bad("Já existe um perfil com esse nome"));
+            return Err(bad(Text::new("Já existe um perfil com esse nome", "A profile with this name already exists", "Ya existe un perfil con ese nombre")));
         }
         let mut devices: Vec<String> = g.devices.iter().map(|d| d.trim().to_string()).collect();
         if !devices.iter().all(|d| crate::devices::valid_key(d)) {
-            return Err(bad("Aparelho inválido"));
+            return Err(bad(Text::new("Aparelho inválido", "Invalid device", "Dispositivo no válido")));
         }
         devices.sort();
         devices.dedup();

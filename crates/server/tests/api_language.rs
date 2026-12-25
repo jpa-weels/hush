@@ -5,7 +5,6 @@ use serde_json::json;
 use support::api::{api, api_unset};
 
 #[tokio::test]
-#[ignore = "liga na Tarefa 2"]
 async fn a_new_install_has_no_language_and_answers_in_english() {
     let a = api_unset().await;
     let (_, v, _) = a.call(Method::GET, "/api/auth/status", None).await;
@@ -47,4 +46,19 @@ async fn an_unknown_language_is_refused() {
     a.login().await;
     let (s, _, _) = a.call(Method::PUT, "/api/language", Some(json!({"language": "fr"}))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn errors_follow_the_language() {
+    let mut a = api().await;
+    a.login().await;
+    let wrong = json!({"current": "errada-123", "new": "outra-senha-1"});
+    let (_, v, _) = a.call(Method::POST, "/api/auth/password", Some(wrong.clone())).await;
+    assert_eq!(v["error"], "A senha atual está errada");
+    a.call(Method::PUT, "/api/language", Some(json!({"language": "en"}))).await;
+    let (_, v, _) = a.call(Method::POST, "/api/auth/password", Some(wrong.clone())).await;
+    assert_eq!(v["error"], "The current password is wrong");
+    a.call(Method::PUT, "/api/language", Some(json!({"language": "es"}))).await;
+    let (_, v, _) = a.call(Method::POST, "/api/auth/password", Some(wrong)).await;
+    assert_eq!(v["error"], "La contraseña actual es incorrecta");
 }

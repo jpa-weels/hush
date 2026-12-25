@@ -82,7 +82,7 @@ async fn http_404_is_error() {
     let (_d, st) = state().await;
     let id = st.db.list_insert("teste", &url).await.unwrap();
     let e = update_list(&st, id).await.unwrap_err();
-    assert!(e.contains("404"), "{e}");
+    assert!(e.pt.contains("404"), "{}", e.pt);
     assert!(st.db.list_get(id).await.unwrap().unwrap().last_error.is_some());
 }
 

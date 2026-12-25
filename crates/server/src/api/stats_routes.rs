@@ -19,6 +19,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use super::auth::AuthUser;
 use super::{ApiError, ApiResult, ApiState};
 use crate::db::now_ms;
+use crate::i18n::Text;
 use addns_core::domain::registrable;
 use addns_core::engine::{Engine, Reason};
 
@@ -235,7 +236,7 @@ pub async fn sites_search(_: AuthUser, State(api): State<Arc<ApiState>>, Query(q
     api.app.log.flush().await;
     let needle = q.q.trim().to_lowercase();
     if needle.is_empty() {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Digite o nome de um site"));
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, Text::new("Digite o nome de um site", "Type the name of a site", "Escribe el nombre de un sitio")));
     }
     let since = now_ms() - range_ms(q.range.as_deref());
     let like = format!("%{needle}%");
@@ -399,7 +400,7 @@ pub struct RecordStart {
 }
 
 pub async fn record_start(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<RecordStart>) -> ApiResult<Json<Value>> {
-    let ip: IpAddr = b.client.trim().parse().map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Escolha um aparelho"))?;
+    let ip: IpAddr = b.client.trim().parse().map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, Text::new("Escolha um aparelho", "Choose a device", "Elige un dispositivo")))?;
     let id: u64 = rand::random::<u32>() as u64;
     api.recordings.lock().unwrap_or_else(|e| e.into_inner()).insert(id, (ip.to_string(), now_ms()));
     Ok(Json(json!({ "id": id })))
@@ -407,7 +408,7 @@ pub async fn record_start(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b)
 
 pub async fn record_stop(_: AuthUser, State(api): State<Arc<ApiState>>, Path(id): Path<u64>) -> ApiResult<Json<Vec<SiteDomain>>> {
     let rec = api.recordings.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-    let (client, start) = rec.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Gravação não encontrada"))?;
+    let (client, start) = rec.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, Text::new("Gravação não encontrada", "Recording not found", "Grabación no encontrada")))?;
     api.app.log.flush().await;
     let end = now_ms().min(start + MAX_RECORDING_MS);
     Ok(Json(aggregate(&api, vec![(client, start, end)]).await?))

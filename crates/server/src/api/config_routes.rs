@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use super::auth::AuthUser;
 use super::{ApiError, ApiResult, ApiState};
 use crate::db::now_ms;
+use crate::i18n::{text_of, Text};
 use crate::db::repo::{ListRow, RepoError, Rule, RuleKind};
 use crate::state::RuntimeSettings;
 use crate::updater::{list_path, rebuild_engine, update_all, update_list};
@@ -21,12 +22,12 @@ use addns_core::engine::ListId;
 
 pub const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(2);
 
-fn bad(msg: &str) -> ApiError {
+fn bad(msg: Text) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, msg)
 }
 
 fn not_found() -> ApiError {
-    ApiError::new(StatusCode::NOT_FOUND, "Não encontrado")
+    ApiError::new(StatusCode::NOT_FOUND, Text::new("Não encontrado", "Not found", "No encontrado"))
 }
 
 // ---- lists ----
@@ -45,10 +46,10 @@ pub async fn list_add(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Js
     let name = b.name.trim();
     let url = b.url.trim();
     if name.is_empty() {
-        return Err(bad("Dê um nome para a lista"));
+        return Err(bad(Text::new("Dê um nome para a lista", "Give the list a name", "Ponle un nombre a la lista")));
     }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err(bad("O endereço precisa começar com http:// ou https://"));
+        return Err(bad(Text::new("O endereço precisa começar com http:// ou https://", "The address must start with http:// or https://", "La dirección debe empezar con http:// o https://")));
     }
     let id = api.app.db.list_insert(name, url).await?;
     if update_list(&api.app, id).await.is_ok() {
@@ -109,7 +110,7 @@ pub struct NewRule {
 }
 
 pub async fn rule_add(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<NewRule>) -> ApiResult<(StatusCode, Json<Value>)> {
-    let domain = normalize(&b.domain).ok_or_else(|| bad("Domínio inválido"))?;
+    let domain = normalize(&b.domain).ok_or_else(|| bad(Text::new("Domínio inválido", "Invalid domain", "Dominio no válido")))?;
     let opposite = match b.kind {
         RuleKind::Block => RuleKind::Allow,
         RuleKind::Allow => RuleKind::Block,
@@ -117,7 +118,7 @@ pub async fn rule_add(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Js
     api.app.db.rule_delete_by_domain(opposite, &domain).await?;
     let id = match api.app.db.rule_add(b.kind, &domain).await {
         Ok(id) => id,
-        Err(RepoError::Duplicate) => return Err(ApiError::new(StatusCode::CONFLICT, "Esse domínio já está na lista")),
+        Err(RepoError::Duplicate) => return Err(ApiError::new(StatusCode::CONFLICT, Text::new("Esse domínio já está na lista", "This domain is already on the list", "Este dominio ya está en la lista"))),
         Err(e) => return Err(anyhow::anyhow!(e.to_string()).into()),
     };
     rebuild_engine(&api.app).await?;
@@ -139,7 +140,7 @@ pub async fn upstreams(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResu
 }
 
 pub async fn upstreams_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(ups): Json<Vec<UpstreamConfig>>) -> ApiResult<StatusCode> {
-    let fwd = FallbackForwarder::new(ups.clone(), UPSTREAM_TIMEOUT).map_err(|e| bad(&e.to_string()))?;
+    let fwd = FallbackForwarder::new(ups.clone(), UPSTREAM_TIMEOUT).map_err(|e| bad(text_of(&e)))?;
     api.app.db.upstreams_replace(ups).await?;
     api.app.set_forwarder(Box::new(fwd));
     Ok(StatusCode::NO_CONTENT)
@@ -200,7 +201,7 @@ pub async fn clients(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult
 }
 
 pub async fn client_delete(_: AuthUser, State(api): State<Arc<ApiState>>, Path(ip): Path<String>) -> ApiResult<StatusCode> {
-    let ip: std::net::IpAddr = ip.parse().map_err(|_| bad("IP inválido"))?;
+    let ip: std::net::IpAddr = ip.parse().map_err(|_| bad(Text::new("IP inválido", "Invalid IP", "IP no válida")))?;
     api.app.db.client_hide(&ip.to_string()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -218,7 +219,7 @@ pub struct ClientName {
 }
 
 pub async fn client_put(_: AuthUser, State(api): State<Arc<ApiState>>, Path(ip): Path<String>, Json(b): Json<ClientName>) -> ApiResult<StatusCode> {
-    let ip: std::net::IpAddr = ip.parse().map_err(|_| bad("IP inválido"))?;
+    let ip: std::net::IpAddr = ip.parse().map_err(|_| bad(Text::new("IP inválido", "Invalid IP", "IP no válida")))?;
     let name = b.name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     api.app.db.client_set_name(&ip.to_string(), name).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -232,10 +233,10 @@ pub async fn settings(_: AuthUser, State(api): State<Arc<ApiState>>) -> Json<Run
 
 pub async fn settings_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(s): Json<RuntimeSettings>) -> ApiResult<StatusCode> {
     if s.allowed_nets.is_empty() {
-        return Err(bad("Informe pelo menos uma faixa de IP permitida"));
+        return Err(bad(Text::new("Informe pelo menos uma faixa de IP permitida", "Enter at least one allowed IP range", "Escribe al menos un rango de IP permitido")));
     }
     if s.rate_limit == 0 || s.retention_days == 0 || s.list_interval_h == 0 {
-        return Err(bad("Os valores precisam ser maiores que zero"));
+        return Err(bad(Text::new("Os valores precisam ser maiores que zero", "The values must be greater than zero", "Los valores deben ser mayores que cero")));
     }
     let old = api.app.settings.load();
     let auto_changed = old.auto != s.auto || old.tz_offset_min != s.tz_offset_min;
@@ -268,7 +269,7 @@ pub struct PauseBody {
 
 pub async fn pause_post(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<PauseBody>) -> ApiResult<StatusCode> {
     if matches!(b.minutes, Some(m) if m == 0 || m > 24 * 60) {
-        return Err(bad("A pausa vai de 1 minuto a 24 horas"));
+        return Err(bad(Text::new("A pausa vai de 1 minuto a 24 horas", "The pause goes from 1 minute to 24 hours", "La pausa va de 1 minuto a 24 horas")));
     }
     api.app.pause_for(b.minutes.map(|m| std::time::Duration::from_secs(m as u64 * 60)));
     Ok(StatusCode::NO_CONTENT)
@@ -339,7 +340,7 @@ pub struct Dismiss {
 /// Takes a domain off the Automático list and leaves it unblocked: your rules for it,
 /// the AI verdict and the name heuristic all let it go. Lists and categories still apply.
 pub async fn auto_dismiss(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<Dismiss>) -> ApiResult<StatusCode> {
-    let domain = normalize(&b.domain).ok_or_else(|| bad("Domínio inválido"))?;
+    let domain = normalize(&b.domain).ok_or_else(|| bad(Text::new("Domínio inválido", "Invalid domain", "Dominio no válido")))?;
     api.app.db.rule_delete_by_domain(RuleKind::Block, &domain).await?;
     api.app.db.rule_delete_by_domain(RuleKind::Allow, &domain).await?;
     crate::ai::forget(&api.app, &domain).await?;

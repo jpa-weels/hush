@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::db::now_ms;
+use crate::i18n::{Msg, Text};
+use crate::tx;
 use crate::state::AppState;
 
 pub const DEFAULT_MODEL: &str = "gpt-6-luna";
@@ -276,9 +278,9 @@ pub fn parse_models(body: &Value) -> Vec<String> {
 fn http_error(status: reqwest::StatusCode, body: &[u8]) -> anyhow::Error {
     let msg = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["error"]["message"].as_str().map(String::from)).unwrap_or_default();
     match status.as_u16() {
-        401 => anyhow::anyhow!("a OpenAI recusou a chave. Confira em Configurações"),
-        429 => anyhow::anyhow!("limite ou crédito da OpenAI esgotado. {msg}"),
-        _ => anyhow::anyhow!("a OpenAI respondeu {status}. {msg}"),
+        401 => Msg(Text::new("A OpenAI recusou a chave. Confira em Configurações", "OpenAI refused the key. Check it in Settings", "OpenAI rechazó la clave. Revísala en Configuración")).into(),
+        429 => Msg(tx!("Limite ou crédito da OpenAI esgotado. {}", "OpenAI limit or credit used up. {}", "Límite o crédito de OpenAI agotado. {}", msg)).into(),
+        _ => Msg(tx!("A OpenAI respondeu {}. {}", "OpenAI answered {}. {}", "OpenAI respondió {}. {}", status, msg)).into(),
     }
 }
 
@@ -299,7 +301,7 @@ impl Classifier for OpenAi {
             .body(serde_json::to_vec(&request_body(model, domains))?)
             .send()
             .await
-            .map_err(|e| anyhow::anyhow!("não consegui falar com a OpenAI: {e}"))?;
+            .map_err(|e| Msg(tx!("Não consegui falar com a OpenAI: {}", "Could not reach OpenAI: {}", "No pude hablar con OpenAI: {}", e)))?;
         let status = resp.status();
         let bytes = resp.bytes().await?;
         if !status.is_success() {
@@ -316,7 +318,7 @@ pub async fn list_models(key: &str) -> anyhow::Result<Vec<String>> {
         .bearer_auth(key.trim())
         .send()
         .await
-        .map_err(|e| anyhow::anyhow!("não consegui falar com a OpenAI: {e}"))?;
+        .map_err(|e| Msg(tx!("Não consegui falar com a OpenAI: {}", "Could not reach OpenAI: {}", "No pude hablar con OpenAI: {}", e)))?;
     let status = resp.status();
     let bytes = resp.bytes().await?;
     if !status.is_success() {
@@ -495,7 +497,7 @@ async fn saved(state: &AppState, domains: Vec<String>) -> anyhow::Result<Vec<Ver
 pub async fn review(state: &AppState, domains: Vec<String>, source: Source) -> anyhow::Result<Vec<Verdict>> {
     let settings = state.ai.settings();
     if !settings.ready() {
-        anyhow::bail!("Ligue a IA e cole a chave da OpenAI em Configurações");
+        return Err(Msg(Text::new("Ligue a IA e cole a chave da OpenAI em Configurações", "Turn on the AI and paste the OpenAI key in Settings", "Activa la IA y pega la clave de OpenAI en Configuración")).into());
     }
     let mut seen = HashSet::new();
     let wanted: Vec<String> = domains.iter().map(|d| normalize(d)).filter(|d| !d.is_empty() && seen.insert(d.clone())).collect();

@@ -1,5 +1,7 @@
 //! Upstream DNS servers.
 
+use crate::i18n::{Msg, Text};
+use crate::tx;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,7 +83,7 @@ fn split_ip(s: &str, default_port: u16) -> anyhow::Result<(IpAddr, u16)> {
     if let Ok(sa) = s.parse::<SocketAddr>() {
         return Ok((sa.ip(), sa.port()));
     }
-    let ip: IpAddr = s.trim_matches(['[', ']']).parse().map_err(|_| anyhow::anyhow!("IP inválido: {s}"))?;
+    let ip: IpAddr = s.trim_matches(['[', ']']).parse().map_err(|_| Msg(tx!("IP inválido: {}", "Invalid IP: {}", "IP no válida: {}", s)))?;
     Ok((ip, default_port))
 }
 
@@ -119,7 +121,7 @@ pub fn name_server(cfg: &UpstreamConfig) -> anyhow::Result<NameServerConfig> {
 impl FallbackForwarder {
     pub fn new(upstreams: Vec<UpstreamConfig>, timeout: Duration) -> anyhow::Result<Self> {
         if upstreams.is_empty() {
-            anyhow::bail!("informe pelo menos um DNS de saída");
+            return Err(Msg(Text::new("Informe pelo menos um DNS de saída", "Enter at least one upstream DNS", "Escribe al menos un DNS de salida")).into());
         }
         let mut ups = Vec::with_capacity(upstreams.len());
         for u in upstreams {

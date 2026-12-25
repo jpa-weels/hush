@@ -16,7 +16,11 @@ use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
+use axum::extract::{Request, State};
+use axum::middleware::Next;
 use rust_embed::RustEmbed;
+
+use crate::i18n::Text;
 use serde_json::json;
 
 use crate::state::AppState;
@@ -74,26 +78,45 @@ impl ApiState {
     }
 }
 
-/// JSON error `{ "error": "..." }` with a user-facing Portuguese message.
+/// JSON error `{ "error": "..." }` with a message for the person, in the
+/// three languages; [`localize`] answers in the language of the install.
 #[derive(Debug)]
-pub struct ApiError(pub StatusCode, pub String);
+pub struct ApiError(pub StatusCode, pub Text);
 
 impl ApiError {
-    pub fn new(code: StatusCode, msg: impl Into<String>) -> Self {
-        Self(code, msg.into())
+    pub fn new(code: StatusCode, msg: Text) -> Self {
+        Self(code, msg)
     }
 }
 
+/// The message of an error response, picked up by [`localize`].
+#[derive(Clone)]
+struct ErrorText(Text);
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({ "error": self.1 }))).into_response()
+        let mut r = (self.0, Json(json!({ "error": self.1.pt }))).into_response();
+        r.extensions_mut().insert(ErrorText(self.1));
+        r
+    }
+}
+
+/// Rewrites every error response in the language of the install.
+async fn localize(State(api): State<Arc<ApiState>>, req: Request, next: Next) -> Response {
+    let mut resp = next.run(req).await;
+    match resp.extensions_mut().remove::<ErrorText>() {
+        Some(ErrorText(t)) => (resp.status(), Json(json!({ "error": t.get(api.app.lang.get()) }))).into_response(),
+        None => resp,
     }
 }
 
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
         tracing::error!("erro interno: {e:#}");
-        ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Erro interno. Veja o log do servidor.".into())
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Text::new("Erro interno. Veja o log do servidor.", "Internal error. Check the server log.", "Error interno. Revisa el registro del servidor."),
+        )
     }
 }
 
@@ -109,7 +132,7 @@ const NO_PANEL: &str = "<!DOCTYPE html><html lang=\"pt-BR\"><body><h1>Painel nã
 async fn static_or_index(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     if path.starts_with("api/") || path == "api" {
-        return ApiError::new(StatusCode::NOT_FOUND, "Rota não encontrada").into_response();
+        return ApiError::new(StatusCode::NOT_FOUND, Text::new("Rota não encontrada", "Route not found", "Ruta no encontrada")).into_response();
     }
     if let Some(f) = WebAssets::get(path).filter(|_| !path.is_empty()) {
         let mime = mime_guess::from_path(path).first_or_octet_stream();
@@ -167,5 +190,6 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/record/start", post(stats_routes::record_start))
         .route("/api/record/{id}/stop", post(stats_routes::record_stop))
         .fallback(static_or_index)
+        .layer(axum::middleware::from_fn_with_state(api.clone(), localize))
         .with_state(api)
 }

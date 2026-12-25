@@ -18,6 +18,7 @@ use serde_json::json;
 
 use super::{ApiError, ApiResult, ApiState};
 use crate::db::{now_ms, Db};
+use crate::i18n::Text;
 
 const COOKIE: &str = "addns_session";
 const SESSION_DAYS: i64 = 30;
@@ -59,7 +60,7 @@ async fn session_valid(api: &ApiState, headers: &HeaderMap) -> anyhow::Result<bo
 }
 
 fn unauthorized() -> ApiError {
-    ApiError::new(StatusCode::UNAUTHORIZED, "Entre no painel para continuar")
+    ApiError::new(StatusCode::UNAUTHORIZED, Text::new("Entre no painel para continuar", "Sign in to the panel to continue", "Inicia sesión en el panel para continuar"))
 }
 
 /// Logged-in user; rejects with 401 otherwise.
@@ -101,7 +102,7 @@ pub async fn language_put(State(api): State<Arc<ApiState>>, headers: HeaderMap, 
     if user_exists(&api.app.db).await? && !session_valid(&api, &headers).await? {
         return Err(unauthorized());
     }
-    let lang = crate::i18n::Lang::parse(&b.language).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Idioma desconhecido"))?;
+    let lang = crate::i18n::Lang::parse(&b.language).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, Text::new("Idioma desconhecido", "Unknown language", "Idioma desconocido")))?;
     crate::i18n::save_lang(&api.app, lang).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -115,7 +116,7 @@ pub struct SetupBody {
 
 pub async fn setup(State(api): State<Arc<ApiState>>, Json(b): Json<SetupBody>) -> ApiResult<StatusCode> {
     if user_exists(&api.app.db).await? {
-        return Err(ApiError::new(StatusCode::CONFLICT, "O acesso já foi criado"));
+        return Err(ApiError::new(StatusCode::CONFLICT, Text::new("O acesso já foi criado", "The access was already created", "El acceso ya fue creado")));
     }
     {
         let mut fails = api.setup_fail.lock().unwrap_or_else(|e| e.into_inner());
@@ -123,19 +124,19 @@ pub async fn setup(State(api): State<Arc<ApiState>>, Json(b): Json<SetupBody>) -
             fails.0 = 0;
         }
         if fails.0 >= SETUP_MAX_FAILS {
-            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Muitas tentativas. Espere 1 minuto"));
+            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, Text::new("Muitas tentativas. Espere 1 minuto", "Too many attempts. Wait 1 minute", "Demasiados intentos. Espera 1 minuto")));
         }
         if api.setup_code().as_deref() != Some(b.code.trim()) {
             *fails = (fails.0 + 1, Instant::now());
-            return Err(ApiError::new(StatusCode::FORBIDDEN, "Código errado. Veja o código no log do servidor"));
+            return Err(ApiError::new(StatusCode::FORBIDDEN, Text::new("Código errado. Veja o código no log do servidor", "Wrong code. Look for the code in the server log", "Código incorrecto. Busca el código en el registro del servidor")));
         }
     }
     let username = b.username.trim().to_string();
     if username.is_empty() {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Informe um usuário"));
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, Text::new("Informe um usuário", "Enter a username", "Escribe un usuario")));
     }
     if b.password.chars().count() < 8 {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "A senha precisa ter pelo menos 8 caracteres"));
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, Text::new("A senha precisa ter pelo menos 8 caracteres", "The password needs at least 8 characters", "La contraseña necesita al menos 8 caracteres")));
     }
     let password = b.password;
     let hash = hashing(move || Argon2::default().hash_password(password.as_bytes()).map(|h| h.to_string()))
@@ -171,7 +172,7 @@ pub async fn login(
             e.0 = 0;
         }
         if e.0 >= MAX_FAILS {
-            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Muitas tentativas. Espere 30 segundos"));
+            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, Text::new("Muitas tentativas. Espere 30 segundos", "Too many attempts. Wait 30 seconds", "Demasiados intentos. Espera 30 segundos")));
         }
         *e = (e.0 + 1, Instant::now());
     }
@@ -188,7 +189,7 @@ pub async fn login(
         None => false,
     };
     if !ok {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Usuário ou senha errados"));
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, Text::new("Usuário ou senha errados", "Wrong username or password", "Usuario o contraseña incorrectos")));
     }
     api.login_fail.lock().unwrap_or_else(|e| e.into_inner()).remove(&ip);
     let token: String = rand::random::<[u8; 32]>().iter().map(|b| format!("{b:02x}")).collect();
@@ -220,7 +221,7 @@ pub async fn change_password(
     Json(b): Json<PasswordBody>,
 ) -> ApiResult<StatusCode> {
     if b.new.chars().count() < 8 {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "A nova senha precisa ter pelo menos 8 caracteres"));
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, Text::new("A nova senha precisa ter pelo menos 8 caracteres", "The new password needs at least 8 characters", "La nueva contraseña necesita al menos 8 caracteres")));
     }
     let ip = client_ip(&ci);
     {
@@ -231,7 +232,7 @@ pub async fn change_password(
             e.0 = 0;
         }
         if e.0 >= MAX_FAILS {
-            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Muitas tentativas. Espere 30 segundos"));
+            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, Text::new("Muitas tentativas. Espere 30 segundos", "Too many attempts. Wait 30 seconds", "Demasiados intentos. Espera 30 segundos")));
         }
         *e = (e.0 + 1, Instant::now());
     }
@@ -241,7 +242,7 @@ pub async fn change_password(
     let current = b.current;
     let ok = hashing(move || PasswordHash::new(&hash).map(|p| Argon2::default().verify_password(current.as_bytes(), &p).is_ok()).unwrap_or(false)).await?;
     if !ok {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "A senha atual está errada"));
+        return Err(ApiError::new(StatusCode::FORBIDDEN, Text::new("A senha atual está errada", "The current password is wrong", "La contraseña actual es incorrecta")));
     }
     api.login_fail.lock().unwrap_or_else(|e| e.into_inner()).remove(&ip);
     let new = b.new;

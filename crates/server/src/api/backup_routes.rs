@@ -16,6 +16,8 @@ use super::{ApiError, ApiResult, ApiState};
 use crate::ai::{self, AiSettings};
 use crate::categories::{self, Group, Schedule};
 use crate::db::now_ms;
+use crate::i18n::{text_of, Text};
+use crate::tx;
 use crate::db::repo::RuleKind;
 use crate::state::RuntimeSettings;
 use crate::updater::{list_path, rebuild_engine, update_list};
@@ -24,10 +26,10 @@ use addns_core::domain::normalize;
 
 const APP: &str = "hush";
 const VERSION: u32 = 1;
-const NOT_OURS: &str = "Esse arquivo não é uma configuração do Hush";
+const NOT_OURS: Text = Text::new("Esse arquivo não é uma configuração do Hush", "This file is not a Hush configuration", "Este archivo no es una configuración de Hush");
 
-fn bad(msg: impl Into<String>) -> ApiError {
-    ApiError::new(StatusCode::BAD_REQUEST, msg.into())
+fn bad(msg: Text) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, msg)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -111,40 +113,40 @@ fn validate(b: &mut Backup) -> Result<(), ApiError> {
         return Err(bad(NOT_OURS));
     }
     if b.version > VERSION {
-        return Err(bad("Essa configuração veio de uma versão mais nova do Hush. Atualize antes de restaurar"));
+        return Err(bad(Text::new("Essa configuração veio de uma versão mais nova do Hush. Atualize antes de restaurar", "This configuration comes from a newer version of Hush. Update before restoring", "Esta configuración viene de una versión más nueva de Hush. Actualiza antes de restaurar")));
     }
     for r in &mut b.rules {
-        r.domain = normalize(&r.domain).ok_or_else(|| bad(format!("Domínio inválido no arquivo: {}", r.domain)))?;
+        r.domain = normalize(&r.domain).ok_or_else(|| bad(tx!("Domínio inválido no arquivo: {}", "Invalid domain in the file: {}", "Dominio no válido en el archivo: {}", r.domain)))?;
     }
     for l in &b.lists {
         if l.name.trim().is_empty() || !(l.url.starts_with("http://") || l.url.starts_with("https://")) {
-            return Err(bad(format!("Lista inválida no arquivo: {}", l.name)));
+            return Err(bad(tx!("Lista inválida no arquivo: {}", "Invalid list in the file: {}", "Lista no válida en el archivo: {}", l.name)));
         }
     }
     if b.upstreams.is_empty() {
-        return Err(bad("O arquivo não tem nenhum DNS de saída"));
+        return Err(bad(Text::new("O arquivo não tem nenhum DNS de saída", "The file has no upstream DNS", "El archivo no tiene ningún DNS de salida")));
     }
     for c in &b.clients {
         if !crate::devices::valid_key(&c.ip) {
-            return Err(bad(format!("IP inválido no arquivo: {}", c.ip)));
+            return Err(bad(tx!("IP inválido no arquivo: {}", "Invalid IP in the file: {}", "IP no válida en el archivo: {}", c.ip)));
         }
     }
     for g in &b.groups {
         if let Some(d) = g.devices.iter().find(|d| !crate::devices::valid_key(d)) {
-            return Err(bad(format!("Aparelho inválido no arquivo: {d}")));
+            return Err(bad(tx!("Aparelho inválido no arquivo: {}", "Invalid device in the file: {}", "Dispositivo no válido en el archivo: {}", d)));
         }
     }
     for m in &b.macs {
         if crate::devices::normalize_mac(&m.mac).as_deref() != Some(m.mac.as_str()) || !crate::devices::valid_key(&m.key) {
-            return Err(bad(format!("Aparelho inválido no arquivo: {}", m.mac)));
+            return Err(bad(tx!("Aparelho inválido no arquivo: {}", "Invalid device in the file: {}", "Dispositivo no válido en el archivo: {}", m.mac)));
         }
     }
     let s = &b.settings;
     if s.allowed_nets.is_empty() || s.rate_limit == 0 || s.retention_days == 0 || s.list_interval_h == 0 {
-        return Err(bad("As configurações do arquivo estão incompletas"));
+        return Err(bad(Text::new("As configurações do arquivo estão incompletas", "The settings in the file are incomplete", "Los ajustes del archivo están incompletos")));
     }
     if let Some(id) = b.categories.iter().find(|id| categories::find(id).is_none()) {
-        return Err(bad(format!("Serviço desconhecido no arquivo: {id}")));
+        return Err(bad(tx!("Serviço desconhecido no arquivo: {}", "Unknown service in the file: {}", "Servicio desconocido en el archivo: {}", id)));
     }
     for sc in &b.schedules {
         categories::validate_with(sc, &b.groups).map_err(bad)?;
@@ -159,9 +161,9 @@ pub async fn backup_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(raw)
     if raw.get("app").and_then(|v| v.as_str()) != Some(APP) {
         return Err(bad(NOT_OURS));
     }
-    let mut b: Backup = serde_json::from_value(raw).map_err(|_| bad("O arquivo está incompleto ou foi alterado"))?;
+    let mut b: Backup = serde_json::from_value(raw).map_err(|_| bad(Text::new("O arquivo está incompleto ou foi alterado", "The file is incomplete or was changed", "El archivo está incompleto o fue modificado")))?;
     validate(&mut b)?;
-    let fwd = FallbackForwarder::new(b.upstreams.clone(), UPSTREAM_TIMEOUT).map_err(|e| bad(e.to_string()))?;
+    let fwd = FallbackForwarder::new(b.upstreams.clone(), UPSTREAM_TIMEOUT).map_err(|e| bad(text_of(&e)))?;
     let s = &api.app;
 
     let settings = vec![
