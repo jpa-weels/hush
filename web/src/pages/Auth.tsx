@@ -50,11 +50,11 @@ export function AuthScreen({ setup, onDone }: { setup: boolean; onDone: () => vo
 
   return (
     <main className="auth">
+      {setup && <div className="auth-lang appear"><LangPicker short /></div>}
       <div className="auth-box">
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 22 }} className="appear">
           <span className="logo auth-logo"><Logo />Hush</span>
         </div>
-        {setup && <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }} className="appear"><LangPicker /></div>}
         <h1 className="title appear" style={{ '--d': '0.08s' } as React.CSSProperties}>
           {setup
             ? <>{t('Seu DNS, ', 'Your DNS, ', 'Tu DNS, ')}<em>{t('sem anúncios', 'without ads', 'sin anuncios')}</em></>

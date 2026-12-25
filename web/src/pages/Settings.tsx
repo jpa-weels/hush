@@ -6,13 +6,11 @@ import { getLang, locale, t } from '../i18n'
 import { Icons } from '../icons'
 import { PasswordInput } from './Auth'
 
-type Tab = 'general' | 'security' | 'history' | 'ai' | 'backup'
+type Tab = 'general' | 'security' | 'ai'
 const tabs = (): [Tab, string][] => [
   ['general', t('Geral', 'General', 'General')],
   ['security', t('Segurança', 'Security', 'Seguridad')],
-  ['history', t('Histórico', 'History', 'Historial')],
   ['ai', t('Análise por IA', 'AI review', 'Análisis con IA')],
-  ['backup', t('Backup', 'Backup', 'Copia de seguridad')],
 ]
 /** A tab with a single card: not stretched across the whole page. */
 const ONE: React.CSSProperties = { maxWidth: 760 }
@@ -75,8 +73,30 @@ export function SettingsPage() {
       </PageHead>
       <ErrorNote error={saveError} />
       {/* every tab stays mounted, so what was typed in one survives a visit to another */}
-      <div className="appear" hidden={tab !== 'general'} style={{ ...ONE, marginTop: saveError ? 14 : 0 }}>
+      <div className="appear stack" hidden={tab !== 'general'} style={{ ...ONE, marginTop: saveError ? 14 : 0 }}>
         <LanguageCard />
+        <div className="card stack">
+          <h2 className="section">{t('Histórico', 'History', 'Historial')}</h2>
+          <div className="field">
+            <label htmlFor="rd">{t('Guardar consultas por (dias)', 'Keep queries for (days)', 'Guardar consultas por (días)')}</label>
+            <input id="rd" className="input num" type="number" min={1} value={s.retention_days} onChange={(e) => setS({ ...s, retention_days: num(e.target.value) })} />
+          </div>
+          <div className="field">
+            <label>{t('Janela da página Sites (segundos antes e depois)', 'Sites page window (seconds before and after)', 'Ventana de la página Sitios (segundos antes y después)')}</label>
+            <div className="row">
+              <input className="input num" style={{ width: 90 }} type="number" min={0} aria-label={t('Segundos antes', 'Seconds before', 'Segundos antes')} value={s.sites_window[0]} onChange={(e) => setS({ ...s, sites_window: [num(e.target.value), s.sites_window[1]] })} />
+              <input className="input num" style={{ width: 90 }} type="number" min={1} aria-label={t('Segundos depois', 'Seconds after', 'Segundos después')} value={s.sites_window[1]} onChange={(e) => setS({ ...s, sites_window: [s.sites_window[0], num(e.target.value)] })} />
+            </div>
+            <span className="hint">{t('Tudo o que o aparelho pediu nesse intervalo conta como parte do site.', 'Everything the device asked for in this interval counts as part of the site.', 'Todo lo que pidió el dispositivo en ese intervalo cuenta como parte del sitio.')}</span>
+          </div>
+          <div className="field">
+            <div>
+              <button type="button" className="btn btn-block" onClick={clearHistory}>{Icons.trash}{t('Limpar histórico', 'Clear history', 'Borrar historial')}</button>
+            </div>
+            <span className="hint">{t('Apaga as consultas guardadas e os números da Dashboard. Regras, listas e aparelhos continuam.', 'Deletes the saved queries and the Dashboard numbers. Rules, lists and devices stay.', 'Borra las consultas guardadas y los números de la Dashboard. Reglas, listas y dispositivos siguen.')}</span>
+          </div>
+        </div>
+        <BackupCard />
       </div>
       <div className="grid grid-2 appear" hidden={tab !== 'security'} style={{ marginTop: saveError ? 14 : 0 }}>
         <PasswordCard />
@@ -112,34 +132,8 @@ export function SettingsPage() {
           </div>
         </div>
       </div>
-      <div className="appear" hidden={tab !== 'history'} style={ONE}>
-        <div className="card stack">
-          <h2 className="section">{t('Histórico', 'History', 'Historial')}</h2>
-          <div className="field">
-            <label htmlFor="rd">{t('Guardar consultas por (dias)', 'Keep queries for (days)', 'Guardar consultas por (días)')}</label>
-            <input id="rd" className="input num" type="number" min={1} value={s.retention_days} onChange={(e) => setS({ ...s, retention_days: num(e.target.value) })} />
-          </div>
-          <div className="field">
-            <label>{t('Janela da página Sites (segundos antes e depois)', 'Sites page window (seconds before and after)', 'Ventana de la página Sitios (segundos antes y después)')}</label>
-            <div className="row">
-              <input className="input num" style={{ width: 90 }} type="number" min={0} aria-label={t('Segundos antes', 'Seconds before', 'Segundos antes')} value={s.sites_window[0]} onChange={(e) => setS({ ...s, sites_window: [num(e.target.value), s.sites_window[1]] })} />
-              <input className="input num" style={{ width: 90 }} type="number" min={1} aria-label={t('Segundos depois', 'Seconds after', 'Segundos después')} value={s.sites_window[1]} onChange={(e) => setS({ ...s, sites_window: [s.sites_window[0], num(e.target.value)] })} />
-            </div>
-            <span className="hint">{t('Tudo o que o aparelho pediu nesse intervalo conta como parte do site.', 'Everything the device asked for in this interval counts as part of the site.', 'Todo lo que pidió el dispositivo en ese intervalo cuenta como parte del sitio.')}</span>
-          </div>
-          <div className="field">
-            <div>
-              <button type="button" className="btn btn-block" onClick={clearHistory}>{Icons.trash}{t('Limpar histórico', 'Clear history', 'Borrar historial')}</button>
-            </div>
-            <span className="hint">{t('Apaga as consultas guardadas e os números da Dashboard. Regras, listas e aparelhos continuam.', 'Deletes the saved queries and the Dashboard numbers. Rules, lists and devices stay.', 'Borra las consultas guardadas y los números de la Dashboard. Reglas, listas y dispositivos siguen.')}</span>
-          </div>
-        </div>
-      </div>
       <div className="appear" hidden={tab !== 'ai'} style={ONE}>
         <AiCard saveRef={saveAi} />
-      </div>
-      <div className="appear" hidden={tab !== 'backup'} style={ONE}>
-        <BackupCard />
       </div>
     </>
   )

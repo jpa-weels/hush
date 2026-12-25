@@ -201,7 +201,8 @@ export function Pager({ pager, more = false, onNext }: { pager: ReturnType<typeo
   )
 }
 /** Português / English / Español. Saves the install's language and reloads the panel in it. */
-export function LangPicker() {
+/** Language switch. `short` shows PT / EN / ES, for the corner of the first access screen. */
+export function LangPicker({ short = false }: { short?: boolean }) {
   const [busy, setBusy] = useState(false)
   const change = async (l: Lang) => {
     if (l === getLang() || busy) return
@@ -214,5 +215,5 @@ export function LangPicker() {
       setBusy(false)
     }
   }
-  return <Seg value={getLang()} options={LANGS.map((l) => [l, LANG_NAMES[l]] as [Lang, string])} onChange={change} label={t('Idioma', 'Language', 'Idioma')} />
+  return <Seg value={getLang()} options={LANGS.map((l) => [l, short ? l.toUpperCase() : LANG_NAMES[l]] as [Lang, string])} onChange={change} label={t('Idioma', 'Language', 'Idioma')} />
 }
