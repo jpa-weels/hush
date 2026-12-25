@@ -298,7 +298,9 @@ async fn safe_search_answers_google_with_the_forced_safe_address() {
 #[tokio::test]
 async fn usage_shows_each_service_a_device_used_with_minutes_and_blocked_tries() {
     let a = logged().await;
+    // start of the current minute, so the two queries 5 s apart always share a minute
     let now = addns::categories::now_ms();
+    let now = now - now % 60_000;
     let rows: Vec<(i64, &str, &str, &str)> = vec![
         (now - 10 * 60_000, "192.168.0.20", "i.instagram.com", "allow"),
         (now - 10 * 60_000 + 5_000, "192.168.0.20", "scontent.cdninstagram.com", "allow"),
