@@ -46,6 +46,22 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
     })
 }
 
+async fn session_valid(api: &ApiState, headers: &HeaderMap) -> anyhow::Result<bool> {
+    Ok(match session_token(headers) {
+        Some(t) => api
+            .app
+            .db
+            .call(move |c| c.query_row("SELECT COUNT(*) FROM sessions WHERE token = ?1 AND expires > ?2", params![t, now_ms()], |r| r.get::<_, i64>(0)))
+            .await?
+            > 0,
+        None => false,
+    })
+}
+
+fn unauthorized() -> ApiError {
+    ApiError::new(StatusCode::UNAUTHORIZED, "Entre no painel para continuar")
+}
+
 /// Logged-in user; rejects with 401 otherwise.
 pub struct AuthUser(pub String);
 
@@ -53,7 +69,6 @@ impl FromRequestParts<Arc<ApiState>> for AuthUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Arc<ApiState>) -> Result<Self, Self::Rejection> {
-        let unauthorized = || ApiError::new(StatusCode::UNAUTHORIZED, "Entre no painel para continuar");
         let token = session_token(&parts.headers).ok_or_else(unauthorized)?;
         let user: Option<String> = state
             .app
@@ -69,16 +84,26 @@ impl FromRequestParts<Arc<ApiState>> for AuthUser {
 
 pub async fn status(State(api): State<Arc<ApiState>>, headers: HeaderMap) -> ApiResult<Json<serde_json::Value>> {
     let setup_needed = !user_exists(&api.app.db).await?;
-    let logged_in = match session_token(&headers) {
-        Some(t) => api
-            .app
-            .db
-            .call(move |c| c.query_row("SELECT COUNT(*) FROM sessions WHERE token = ?1 AND expires > ?2", params![t, now_ms()], |r| r.get::<_, i64>(0)))
-            .await?
-            > 0,
-        None => false,
-    };
-    Ok(Json(json!({ "setup_needed": setup_needed, "logged_in": logged_in })))
+    let logged_in = session_valid(&api, &headers).await?;
+    let language = crate::i18n::saved(&api.app).await?.map(|l| l.code());
+    Ok(Json(json!({ "setup_needed": setup_needed, "logged_in": logged_in, "language": language })))
+}
+
+#[derive(Deserialize)]
+pub struct LanguageBody {
+    language: String,
+}
+
+/// Configurações > Geral, and the first access screen: before the admin
+/// exists anyone may choose (same trust as creating the access); after, only
+/// a logged-in session.
+pub async fn language_put(State(api): State<Arc<ApiState>>, headers: HeaderMap, Json(b): Json<LanguageBody>) -> ApiResult<StatusCode> {
+    if user_exists(&api.app.db).await? && !session_valid(&api, &headers).await? {
+        return Err(unauthorized());
+    }
+    let lang = crate::i18n::Lang::parse(&b.language).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Idioma desconhecido"))?;
+    crate::i18n::save_lang(&api.app, lang).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

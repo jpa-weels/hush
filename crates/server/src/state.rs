@@ -119,6 +119,8 @@ pub struct AppState {
     pub rebuild_lock: tokio::sync::Mutex<()>,
     /// OpenAI review of what the Automático flags.
     pub ai: crate::ai::Ai,
+    /// Language of the install (Configurações > Geral).
+    pub lang: crate::i18n::LangCell,
     paused_until_ms: std::sync::atomic::AtomicI64,
 }
 
@@ -153,6 +155,7 @@ impl AppState {
             data_dir,
             rebuild_lock: tokio::sync::Mutex::new(()),
             ai: crate::ai::Ai::default(),
+            lang: crate::i18n::LangCell::default(),
             paused_until_ms: std::sync::atomic::AtomicI64::new(0),
         }
     }

@@ -38,6 +38,7 @@ fn new_setup_code() -> String {
 impl ApiState {
     /// When no admin exists yet, generates and logs a one-time setup code.
     pub async fn new(app: Arc<AppState>) -> anyhow::Result<Arc<ApiState>> {
+        crate::i18n::load_lang(&app).await?;
         let has_user = auth::user_exists(&app.db).await?;
         let code = (!has_user).then(new_setup_code);
         if let Some(c) = &code {
@@ -128,6 +129,7 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/me", get(auth::me))
         .route("/api/auth/password", post(auth::change_password))
+        .route("/api/language", put(auth::language_put))
         .route("/api/lists", get(config_routes::lists).post(config_routes::list_add))
         .route("/api/lists/update-all", post(config_routes::lists_update_all))
         .route("/api/lists/{id}", patch(config_routes::list_patch).delete(config_routes::list_delete))

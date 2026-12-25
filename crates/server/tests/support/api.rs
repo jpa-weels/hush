@@ -32,9 +32,22 @@ pub struct Api {
     pub cookie: Option<String>,
 }
 
+/// A test install in Portuguese, like the installs that already exist.
 pub async fn api() -> Api {
+    build(true).await
+}
+
+/// A brand new install, with no language chosen yet.
+pub async fn api_unset() -> Api {
+    build(false).await
+}
+
+async fn build(portuguese: bool) -> Api {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(&dir.path().join("t.db")).await.unwrap();
+    if portuguese {
+        db.setting_set("language", &"pt").await.unwrap();
+    }
     let log = LogWriter::spawn(db.clone(), 1000);
     let st = Arc::new(AppState::new(db, Box::new(NoFwd), RuntimeSettings::default(), log, dir.path().to_path_buf()));
     let api = ApiState::new(st).await.unwrap();

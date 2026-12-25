@@ -222,7 +222,7 @@ async fn database_from_tor_branch_still_gets_client_hidden() {
     let db = Db::open(&path).await.unwrap();
     db.client_hide("192.168.0.6").await.unwrap();
     let v: i64 = db.call(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).await.unwrap();
-    assert_eq!(v, 11, "chega à última versão");
+    assert_eq!(v, 12, "chega à última versão");
 }
 
 fn doh_defaults() -> Vec<(String, addns::upstream::UpstreamKind, String)> {
@@ -288,4 +288,19 @@ async fn plain_cloudflare_leaves_the_default_list_but_stays_in_a_list_the_user_m
     db.upstreams_replace(vec![cfg("Quad9 (DoH)", Doh, "https://dns.quad9.net/dns-query@9.9.9.9"), cfg("Cloudflare (DoH)", Doh, "https://cloudflare-dns.com/dns-query@1.1.1.1")]).await.unwrap();
     let db = reopen_at(&dir, db, 6).await;
     assert_eq!(db.upstreams_all().await.unwrap().len(), 2, "uma lista montada pelo usuário fica como está");
+}
+
+#[tokio::test]
+async fn an_existing_install_stays_in_portuguese() {
+    let (dir, db) = open().await;
+    db.call(|c| c.execute("INSERT INTO users (username, pw_hash) VALUES ('admin', 'x')", [])).await.unwrap();
+    db.call(|c| c.execute("DELETE FROM settings WHERE key = 'language'", [])).await.unwrap();
+    let db = reopen_at(&dir, db, 11).await;
+    assert_eq!(db.setting_get::<String>("language").await.unwrap().as_deref(), Some("pt"));
+}
+
+#[tokio::test]
+async fn a_new_install_gets_no_language() {
+    let (_dir, db) = open().await;
+    assert_eq!(db.setting_get::<String>("language").await.unwrap(), None);
 }

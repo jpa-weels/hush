@@ -1,4 +1,5 @@
 pub mod config;
+pub mod i18n;
 pub mod db;
 pub mod upstream;
 pub mod cache;

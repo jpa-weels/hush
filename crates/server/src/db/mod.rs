@@ -173,6 +173,11 @@ CREATE TABLE IF NOT EXISTS ai_usage (
     cached_tokens INTEGER NOT NULL,
     output_tokens INTEGER NOT NULL
 );
+"#, r#"
+-- 12: installs that already exist stay in Portuguese; new ones choose on the first access
+INSERT INTO settings (key, value)
+SELECT 'language', '"pt"'
+WHERE EXISTS (SELECT 1 FROM users) AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'language');
 "#];
 
 impl Db {
