@@ -4,66 +4,71 @@
 
 <h1 align="center">Hush</h1>
 
-<p align="center">Bloqueador de anúncios e rastreadores por DNS para a casa toda, com painel web feito em Rust.</p>
+<p align="center"><strong>English</strong> · <a href="README.pt-BR.md">Português</a></p>
+
+<p align="center">A DNS ad and tracker blocker for the whole home, with a web panel, written in Rust.</p>
 
 <p align="center">
-  <img src="docs/img/painel.png" alt="Dashboard do Hush: consultas, bloqueios, gráfico por hora, domínios mais bloqueados e aparelhos">
+  <img src="docs/img/painel.png" alt="Hush dashboard: queries, blocks, hourly chart, most blocked domains and devices">
 </p>
 
-Aponte o DNS do roteador para o computador ou servidor onde o Hush roda. Todos os aparelhos da rede ficam protegidos (celulares, TVs, videogames e computadores) sem instalar nada neles. É um programa só: servidor DNS, painel e métricas juntos. Bloqueio de anuncios no Prime Video, Netflix, Disney+, fica mais facil com o Hush.
+Point your router's DNS to the computer or server where Hush runs. Every device on the network is protected (phones, TVs, game consoles and computers) without installing anything on them. It is a single program: DNS server, panel and metrics together. Blocking ads on Prime Video, Netflix and Disney+ gets easier with Hush.
 
-- **Windows:** baixe o `Hush.exe` em [Releases](../../releases/latest). Ele fica na bandeja, perto do relógio.
-- **Servidor ou NAS:** use a imagem Docker [`jeanweels/hush`](https://hub.docker.com/r/jeanweels/hush), para Intel/AMD e ARM.
+- **Windows:** download `Hush.exe` from [Releases](../../releases/latest). It lives in the tray, next to the clock.
+- **Server or NAS:** use the Docker image [`jeanweels/hush`](https://hub.docker.com/r/jeanweels/hush), for Intel/AMD and ARM.
 
-## Funções
+The panel speaks English, Portuguese and Spanish.
 
-**Bloqueio**
-- **Listas de bloqueio** atualizadas sozinhas todo dia:
-  - Já vêm ligadas: AdGuard DNS filter, ph00lt0 Blocklist, HaGeZi Pro, HaGeZi Popupads e HaGeZi Bypass (impede que burlem o DNS).
-  - Vêm desligadas: HaGeZi Rastreadores Windows, Amazon e Apple, e HaGeZi NSFW (conteúdo adulto).
-  - Dá para adicionar qualquer lista por endereço.
-- **Regras:** bloqueie ou libere um domínio na mão. Uma regra sua sempre vale mais que as listas.
-- **Automático:** acha domínios com cara de anúncio e rastreadores disfarçados (CNAME). Opcionalmente, pede uma segunda opinião a uma IA (chave da OpenAI). A chave fica só no servidor.
-- **Sites:** digite "youtube" e veja todos os domínios que os aparelhos usaram ao abrir o site, com bloqueio em um clique. Também dá para gravar enquanto você navega.
+## Features
 
-**Controle por aparelho**
-- **Aparelhos:** dê nome a cada aparelho. O nome e as regras seguem o aparelho pelo MAC, mesmo se o IP mudar. Quando o aparelho anuncia o próprio nome na rede, o Hush preenche sozinho.
-- **Categorias:** barre redes sociais, vídeo, jogos, compras, apostas, conteúdo adulto e outros com um botão.
-- **Perfis e horários:** junte aparelhos num perfil (ex.: "Crianças") e escolha o que fica bloqueado em cada dia e horário.
-- **Busca segura** no Google, Bing e YouTube.
-- **Anti-burla:** barra DNS por fora, Retransmissão Privada do iCloud e apps de VPN. Firefox e iPhone voltam a usar o DNS da casa.
+**Blocking**
+- **Block lists** that update themselves every day:
+  - On by default: AdGuard DNS filter, ph00lt0 Blocklist, HaGeZi Pro, HaGeZi Popupads and HaGeZi Bypass (stops devices from getting around the DNS).
+  - Off by default: HaGeZi trackers for Windows, Amazon and Apple, and HaGeZi NSFW (adult content).
+  - You can add any list by its address.
+- **Rules:** block or allow a domain by hand. Your rule always wins over the lists.
+- **Automatic:** finds domains that look like ads, and trackers in disguise (CNAME). Optionally, it asks an AI for a second opinion (OpenAI key). The key stays on the server.
+- **Sites:** type "youtube" and see every domain the devices used when opening the site, with one-click blocking. You can also record while you browse.
 
-**Painel**
-- **Realtime:** cada consulta na hora, com o motivo de cada bloqueio e filtro por aparelho, domínio ou só bloqueadas.
-- **Dashboard:** consultas, bloqueios, gráfico por hora, aparelhos e domínios mais ativos.
-- **Uso por aparelho**, histórico guardado por 30 dias (dá para mudar ou limpar).
-- **DNS de saída** comum, HTTPS (DoH) ou TLS (DoT), com reserva se o primeiro cair. O padrão é o Cloudflare com filtro de malware, por DoH.
-- **Backup** de tudo em um arquivo, e restauração.
+**Per-device control**
+- **Devices:** name each device. The name and the rules follow the device by its MAC, even if the IP changes. When a device announces its own name on the network, Hush fills it in.
+- **Categories:** block social networks, video, games, shopping, betting, adult content and more with one switch.
+- **Profiles and schedules:** group devices in a profile (e.g. "Kids") and choose what stays blocked on each day and at each hour.
+- **Safe search** on Google, Bing and YouTube.
+- **Anti-bypass:** blocks outside DNS, iCloud Private Relay and VPN apps. Firefox and iPhone go back to using the home DNS.
 
-**Limite:** o DNS não remove anúncios que vêm do mesmo domínio do conteúdo, como os do YouTube e do Instagram. Para esses, só uma extensão no navegador.
+**Panel**
+- **Realtime:** every query as it happens, with the reason for each block and filters by device, domain or blocked only.
+- **Dashboard:** queries, blocks, hourly chart, most active devices and domains.
+- **Usage by device**, history kept for 30 days (you can change or clear it).
+- **Upstream DNS** plain, HTTPS (DoH) or TLS (DoT), with fallback if the first one goes down. The default is Cloudflare with malware filtering, over DoH.
+- **Backup** of everything in one file, and restore.
+- **Language:** English, Portuguese or Spanish, in **Settings > General**. It applies to everyone who uses the panel.
 
-## Instalar
+**Limit:** DNS cannot remove ads that come from the same domain as the content, like the ones on YouTube and Instagram. For those you need a browser extension.
+
+## Install
 
 ### Windows
 
-1. Baixe o `Hush.exe` em [Releases](../../releases/latest) e coloque numa pasta só dele, por exemplo `C:\Hush`. Os dados ficam na pasta `data`, ao lado do exe.
-2. Abra o `Hush.exe`. Aparece um ícone na bandeja e uma janela com o código do primeiro acesso.
-3. Clique no ícone e depois em **Mostrar painel**. Use o código para criar usuário e senha.
-4. O menu do ícone mostra o IP para colocar como DNS nos aparelhos. O menu também tem **Desativar bloqueio**, **Iniciar com o Windows** e **Redefinir senha do painel**.
+1. Download `Hush.exe` from [Releases](../../releases/latest) and put it in a folder of its own, for example `C:\Hush`. The data stays in the `data` folder, next to the exe.
+2. Open `Hush.exe`. An icon shows up in the tray, plus a window with the first access code.
+3. Click the icon and then **Show panel**. Use the code to create a username and password.
+4. The icon menu shows the IP to set as DNS on the devices. The menu also has **Turn blocking off**, **Start with Windows** and **Reset panel password**.
 
-A porta 53 precisa estar livre. Se o Windows reclamar, veja se outro programa de DNS está aberto.
+Port 53 must be free. If Windows complains, check whether another DNS program is open.
 
-### Docker (servidor, NAS, Raspberry Pi)
+### Docker (server, NAS, Raspberry Pi)
 
-Não precisa baixar o código. O jeito mais rápido é um comando só:
+No need to download the code. The fastest way is a single command:
 
 ```sh
 docker run -d --name hush --restart always --network host \
   -v hush-data:/var/lib/addns jeanweels/hush:latest
-docker logs hush 2>&1 | grep Código
+docker logs hush 2>&1 | grep Code
 ```
 
-Ou com Docker Compose. Crie uma pasta, salve o conteúdo abaixo como `docker-compose.yml` dentro dela e rode os comandos na mesma pasta:
+Or with Docker Compose. Create a folder, save the content below as `docker-compose.yml` inside it and run the commands in the same folder:
 
 ```yaml
 services:
@@ -80,20 +85,20 @@ volumes:
 
 ```sh
 docker compose up -d
-docker compose logs addns | grep Código
+docker compose logs addns | grep Code
 ```
 
-No Synology, cole esse mesmo conteúdo num projeto do Container Manager.
+On Synology, paste the same content into a Container Manager project.
 
-Abra `http://IP-DO-SERVIDOR:3000` e use o código do log para criar usuário e senha.
+Open `http://SERVER-IP:3000` and use the code from the log to create a username and password.
 
-- **A rede host é obrigatória.** Sem ela, o Docker troca o IP dos aparelhos pelo IP interno dele e todos aparecem como um aparelho só.
-- **Para atualizar:** `docker compose pull && docker compose up -d` (ou baixe a imagem de novo e recrie o container). Os dados ficam no volume, e o banco se atualiza sozinho.
-- **Portas:** 53 (UDP e TCP) para o DNS, 3000 para o painel. Para mudar, monte um `config.toml` em `/etc/addns/config.toml` (modelo em [deploy/config.example.toml](deploy/config.example.toml)).
+- **Host networking is required.** Without it, Docker swaps the devices' IPs for its own internal IP and they all show up as a single device.
+- **To update:** `docker compose pull && docker compose up -d` (or pull the image again and recreate the container). The data stays in the volume, and the database updates itself.
+- **Ports:** 53 (UDP and TCP) for DNS, 3000 for the panel. To change them, mount a `config.toml` at `/etc/addns/config.toml` (template in [deploy/config.example.toml](deploy/config.example.toml)).
 
-### Linux direto (systemd)
+### Linux directly (systemd)
 
-Também sem baixar o código. Troque `amd64` por `arm64` num Raspberry Pi ou outro ARM de 64 bits (`uname -m` mostra `aarch64`). Para o Raspberry Pi há um [passo a passo completo](#raspberry-pi-passo-a-passo).
+Also without downloading the code. Replace `amd64` with `arm64` on a Raspberry Pi or another 64-bit ARM (`uname -m` shows `aarch64`). For the Raspberry Pi there is a [full step by step](#raspberry-pi-step-by-step).
 
 ```sh
 curl -fL -o addns https://github.com/jpa-weels/hush/releases/latest/download/hush-linux-amd64
@@ -103,56 +108,56 @@ sudo install -d -o addns -g addns /var/lib/addns /etc/addns
 sudo curl -fL -o /etc/addns/config.toml https://raw.githubusercontent.com/jpa-weels/hush/main/deploy/config.example.toml
 sudo curl -fL -o /etc/systemd/system/addns.service https://raw.githubusercontent.com/jpa-weels/hush/main/deploy/addns.service
 sudo systemctl daemon-reload && sudo systemctl enable --now addns
-journalctl -u addns | grep Código
+journalctl -u addns | grep Code
 ```
 
-Se o sistema já usa a porta 53 (systemd-resolved), desligue o stub antes. Em `/etc/systemd/resolved.conf`, ponha `DNSStubListener=no` e rode `sudo systemctl restart systemd-resolved`.
+If the system already uses port 53 (systemd-resolved), turn off its stub first. In `/etc/systemd/resolved.conf`, set `DNSStubListener=no` and run `sudo systemctl restart systemd-resolved`.
 
-### Raspberry Pi (passo a passo)
+### Raspberry Pi (step by step)
 
-O Hush roda direto no Raspberry, sem Docker. Ele fica ligado o tempo todo e gasta pouca energia.
+Hush runs directly on the Raspberry, without Docker. It stays on all the time and uses little power.
 
-**O que você precisa**
+**What you need**
 
-- Um Raspberry Pi 3, 4 ou 5. O Zero 2 W também deve servir, mas tem pouca memória.
-- Um cartão microSD de 8 GB ou mais, de boa marca.
-- A fonte do Raspberry.
-- Cabo de rede até o roteador. Wi-Fi funciona, mas o cabo é mais estável.
+- A Raspberry Pi 3, 4 or 5. The Zero 2 W should also work, but it has little memory.
+- A microSD card of 8 GB or more, from a good brand.
+- The Raspberry's power supply.
+- A network cable to the router. Wi-Fi works, but the cable is more stable.
 
-**1. Gravar o sistema**
+**1. Write the system**
 
-1. No seu computador, instale o [Raspberry Pi Imager](https://www.raspberrypi.com/software/).
-2. Escolha o seu modelo e, em sistema, **Raspberry Pi OS Lite (64-bit)**. Tem que ser o de 64 bits.
-3. Quando ele perguntar se quer editar as configurações, clique em **Editar** e preencha:
-   - nome do aparelho: `hush`;
-   - usuário e senha;
-   - Wi-Fi, só se não for usar cabo;
-   - na aba **Serviços**, ative o **SSH** com senha.
-4. Grave, coloque o cartão no Raspberry e ligue. A primeira partida leva uns 2 minutos.
+1. On your computer, install [Raspberry Pi Imager](https://www.raspberrypi.com/software/).
+2. Choose your model and, as the system, **Raspberry Pi OS Lite (64-bit)**. It has to be the 64-bit one.
+3. When it asks whether you want to edit the settings, click **Edit** and fill in:
+   - hostname: `hush`;
+   - username and password;
+   - Wi-Fi, only if you will not use a cable;
+   - on the **Services** tab, turn on **SSH** with a password.
+4. Write it, put the card in the Raspberry and turn it on. The first boot takes about 2 minutes.
 
-**2. Entrar no Raspberry**
+**2. Log in to the Raspberry**
 
-No terminal do seu computador (no Windows, o PowerShell serve):
+In your computer's terminal (on Windows, PowerShell works):
 
 ```sh
-ssh seu-usuario@hush.local
+ssh your-user@hush.local
 ```
 
-Se `hush.local` não for encontrado, veja o IP do Raspberry na lista de aparelhos do roteador e use `ssh seu-usuario@IP`.
+If `hush.local` is not found, look up the Raspberry's IP in the router's device list and use `ssh your-user@IP`.
 
-**3. Fixar o IP**
+**3. Fix the IP**
 
-O DNS da rede não pode mudar de endereço. No roteador, procure **Reserva de DHCP** (ou "IP fixo") e reserve o IP atual do Raspberry. Daqui para frente, chamamos esse endereço de `IP-DO-PI`.
+The network's DNS cannot change address. On the router, look for **DHCP reservation** (or "static IP") and reserve the Raspberry's current IP. From here on, we call that address `PI-IP`.
 
-**4. Instalar o Hush**
+**4. Install Hush**
 
-Ainda no SSH, confira que o sistema é de 64 bits. Este comando tem que mostrar `aarch64`:
+Still over SSH, check that the system is 64-bit. This command must show `aarch64`:
 
 ```sh
 uname -m
 ```
 
-Depois, rode os comandos abaixo, um bloco de cada vez:
+Then run the commands below, one block at a time:
 
 ```sh
 curl -fL -o addns https://github.com/jpa-weels/hush/releases/latest/download/hush-linux-arm64
@@ -168,23 +173,23 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now addns
 ```
 
-O Hush já está rodando e volta sozinho sempre que o Raspberry ligar.
+Hush is now running and starts again by itself whenever the Raspberry turns on.
 
-**5. Abrir o painel**
+**5. Open the panel**
 
-Pegue o código de primeiro acesso:
+Get the first access code:
 
 ```sh
-journalctl -u addns | grep Código
+journalctl -u addns | grep Code
 ```
 
-No navegador, abra `http://IP-DO-PI:3000`, digite o código e crie o usuário e a senha do painel.
+In the browser, open `http://PI-IP:3000`, type the code and create the panel's username and password. The first access screen lets you pick the language.
 
-**6. Apontar a rede para o Hush**
+**6. Point the network to Hush**
 
-Siga [Configurar o roteador](#configurar-o-roteador) usando o `IP-DO-PI` como DNS.
+Follow [Router setup](#router-setup) using `PI-IP` as the DNS.
 
-**Para atualizar**
+**To update**
 
 ```sh
 curl -fL -o addns https://github.com/jpa-weels/hush/releases/latest/download/hush-linux-arm64
@@ -192,43 +197,43 @@ sudo install -m 755 addns /usr/local/bin/addns
 sudo systemctl restart addns
 ```
 
-Os dados ficam em `/var/lib/addns`, e o banco se atualiza sozinho. Antes de atualizar, vale fazer um backup em **Configurações > Backup**.
+The data stays in `/var/lib/addns`, and the database updates itself. Before updating, it is worth making a backup in **Settings > Backup**.
 
-**Se algo der errado**
+**If something goes wrong**
 
-- Ver se está rodando: `systemctl status addns`
-- Ver os últimos avisos: `journalctl -u addns -n 50`
-- "Endereço já em uso" na porta 53: outro programa de DNS está usando a porta. O Raspberry Pi OS não traz nenhum, mas se você instalou o Pi-hole, por exemplo, desligue-o antes.
+- Check that it is running: `systemctl status addns`
+- See the latest messages: `journalctl -u addns -n 50`
+- "Address already in use" on port 53: another DNS program is using the port. Raspberry Pi OS ships none, but if you installed Pi-hole, for example, turn it off first.
 
-## Configurar o roteador
+## Router setup
 
-1. No roteador, em DHCP ou DNS da rede local, coloque o IP do Hush como DNS.
-2. Não coloque um DNS público como secundário. Se colocar, parte das consultas passa sem bloqueio.
-3. A página **Ajuda** do painel explica IPv6 e aparelhos com "DNS privado".
+1. On the router, under DHCP or local network DNS, set Hush's IP as the DNS.
+2. Do not set a public DNS as secondary. If you do, part of the queries get through unblocked.
+3. The panel's **Help** page explains IPv6 and devices with "private DNS".
 
-## Gerar os programas
+## Building
 
-Para isso, sim, baixe o código:
+For this, yes, download the code:
 
 ```sh
 git clone https://github.com/jpa-weels/hush.git
 cd hush
 ```
 
-Os scripts rodam no Git Bash (Windows), Linux ou Mac e compilam dentro do Docker. Só é preciso ter o Docker e o Node.js.
+The scripts run in Git Bash (Windows), Linux or Mac and compile inside Docker. You only need Docker and Node.js.
 
-| O quê | Comando | Saída |
+| What | Command | Output |
 |---|---|---|
-| Windows (64 bits) | `./scripts/build-windows.sh` | `target-win/Hush.exe` |
-| Linux Intel/AMD e ARM | `./scripts/build-linux.sh` | `target-linux/hush-linux-amd64` e `hush-linux-arm64` |
-| Linux só ARM | `PLATFORMS=linux/arm64 ./scripts/build-linux.sh` | `target-linux/hush-linux-arm64` |
-| Imagem Docker, só no seu PC | `./scripts/publish-docker.sh --sem-enviar` | imagem `jeanweels/hush` local |
+| Windows (64-bit) | `./scripts/build-windows.sh` | `target-win/Hush.exe` |
+| Linux Intel/AMD and ARM | `./scripts/build-linux.sh` | `target-linux/hush-linux-amd64` and `hush-linux-arm64` |
+| Linux ARM only | `PLATFORMS=linux/arm64 ./scripts/build-linux.sh` | `target-linux/hush-linux-arm64` |
+| Docker image, on your PC only | `./scripts/publish-docker.sh --sem-enviar` | local `jeanweels/hush` image |
 
-Num PC Intel/AMD, o ARM é compilado emulado e demora bem mais, de 30 minutos a mais de uma hora.
+On an Intel/AMD PC, ARM is compiled under emulation and takes much longer, from 30 minutes to over an hour.
 
 ### Mac
 
-Ainda não testado. Precisa do Rust ([rustup.rs](https://rustup.rs)), do Node.js e das ferramentas do Xcode (`xcode-select --install`).
+Not tested yet. You need Rust ([rustup.rs](https://rustup.rs)), Node.js and the Xcode tools (`xcode-select --install`).
 
 ```sh
 (cd web && npm ci && npm run build)
@@ -236,40 +241,40 @@ cargo build --release -p addns
 sudo ./target/release/addns --config deploy/config.example.toml
 ```
 
-O `sudo` é para usar a porta 53. Funciona em Mac Intel e Apple Silicon. No Mac, o vínculo de aparelhos pelo MAC não funciona, e os aparelhos ficam pelo IP.
+The `sudo` is for using port 53. It works on Intel Macs and Apple Silicon. On Mac, linking devices by MAC does not work, and devices are tracked by IP.
 
-### Sem Docker (Linux)
+### Without Docker (Linux)
 
 ```sh
 (cd web && npm ci && npm run build)
 cargo build --release -p addns
 ```
 
-O binário fica em `target/release/addns`.
+The binary ends up in `target/release/addns`.
 
-## Versões e publicação
+## Versions and releases
 
-A versão fica em `Cargo.toml`, em `[workspace.package] version`. Ela vira a tag do Git (`v0.1.0`).
+The version lives in `Cargo.toml`, under `[workspace.package] version`. It becomes the Git tag (`v0.1.0`).
 
-Para lançar uma versão nova:
+To release a new version:
 
-1. Suba a versão em `Cargo.toml` e faça o commit.
-2. Gere os programas:
+1. Bump the version in `Cargo.toml` and commit.
+2. Build the programs:
    ```sh
    ./scripts/build-windows.sh
-   ./scripts/build-linux.sh        # opcional
+   ./scripts/build-linux.sh        # optional
    ```
-3. Crie a tag e a Release no GitHub com o `Hush.exe` (e os binários Linux, se gerados):
+3. Create the tag and the GitHub Release with `Hush.exe` (and the Linux binaries, if built):
    ```sh
-   gh auth login                   # uma vez
+   gh auth login                   # once
    ./scripts/release.sh
    ```
 
-O `release.sh` recusa publicar se houver mudança sem commit, se faltar o `Hush.exe` ou se a tag já existir.
+`release.sh` refuses to publish if there are uncommitted changes, if `Hush.exe` is missing or if the tag already exists.
 
-## Desenvolvimento
+## Development
 
-- **Motor de bloqueio:** `crates/core` (Rust puro, sem rede).
-- **Servidor:** `crates/server` (DNS, API, SQLite, painel embutido). O nome interno é `addns`.
-- **Painel:** `web/` (Vite + React). `npm run dev` em `web/` usa a API em `localhost:3000`.
-- **Testes:** `cargo test --workspace`. No Windows sem compilador C, use `./scripts/cargo-linux.sh test --workspace`, que roda dentro do Docker.
+- **Blocking engine:** `crates/core` (pure Rust, no network).
+- **Server:** `crates/server` (DNS, API, SQLite, embedded panel). The internal name is `addns`.
+- **Panel:** `web/` (Vite + React). `npm run dev` in `web/` uses the API at `localhost:3000`. Every text is written in the three languages side by side: `t('Salvar', 'Save', 'Guardar')`.
+- **Tests:** `cargo test --workspace`. On Windows without a C compiler, use `./scripts/cargo-linux.sh test --workspace`, which runs inside Docker.
