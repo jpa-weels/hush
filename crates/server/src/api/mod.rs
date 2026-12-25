@@ -46,7 +46,7 @@ impl ApiState {
         let has_user = auth::user_exists(&app.db).await?;
         let code = (!has_user).then(new_setup_code);
         if let Some(c) = &code {
-            tracing::warn!("Código para criar o acesso ao painel: {c}");
+            tracing::warn!("Código / Code para criar o acesso ao painel: {c}");
         }
         Ok(Arc::new(ApiState { app, setup_code: Mutex::new(code), login_fail: Mutex::new(HashMap::new()), setup_fail: Mutex::new((0, Instant::now())), recordings: Mutex::new(HashMap::new()) }))
     }
@@ -67,7 +67,7 @@ impl ApiState {
             })
             .await?;
         let code = new_setup_code();
-        tracing::warn!("Acesso ao painel redefinido. Código para criar o acesso: {code}");
+        tracing::warn!("Acesso ao painel redefinido. Código / Code para criar o acesso: {code}");
         *self.setup_code.lock().unwrap_or_else(|e| e.into_inner()) = Some(code.clone());
         *self.setup_fail.lock().unwrap_or_else(|e| e.into_inner()) = (0, Instant::now());
         Ok(code)

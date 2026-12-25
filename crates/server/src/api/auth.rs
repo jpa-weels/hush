@@ -104,6 +104,13 @@ pub async fn language_put(State(api): State<Arc<ApiState>>, headers: HeaderMap, 
     }
     let lang = crate::i18n::Lang::parse(&b.language).ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, Text::new("Idioma desconhecido", "Unknown language", "Idioma desconocido")))?;
     crate::i18n::save_lang(&api.app, lang).await?;
+    // category blocks carry the service name, in the language of the last rebuild
+    let app = api.app.clone();
+    tokio::spawn(async move {
+        if let Err(e) = crate::updater::rebuild_engine(&app).await {
+            tracing::warn!("falha ao recarregar regras: {e:#}");
+        }
+    });
     Ok(StatusCode::NO_CONTENT)
 }
 

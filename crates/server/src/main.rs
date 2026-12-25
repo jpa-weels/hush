@@ -79,7 +79,16 @@ pub async fn start() -> anyhow::Result<Running> {
     let api = ApiState::new(state.clone()).await?;
     let (listener, http_listen) = addns::config::bind_panel(config.http_listen, PANEL_PORT_TRIES)
         .await
-        .map_err(|e| anyhow::anyhow!("Não consegui abrir o painel em {}: {e}", config.http_listen))?;
+        .map_err(|e| {
+            let text = addns::tx!(
+                "Não consegui abrir o painel em {}: {}",
+                "Could not open the panel on {}: {}",
+                "No pude abrir el panel en {}: {}",
+                config.http_listen,
+                e
+            );
+            addns::i18n::StartError { kind: addns::i18n::StartKind::Panel, text }
+        })?;
     let panel_moved_from = (http_listen != config.http_listen).then_some(config.http_listen.port());
     if let Some(old) = panel_moved_from {
         tracing::warn!("A porta {old} já estava em uso; o painel foi para a porta {}", http_listen.port());

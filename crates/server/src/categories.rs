@@ -8,12 +8,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::Text;
+use crate::i18n::{Lang, Text};
 use crate::state::AppState;
 
 pub struct Service {
     pub id: &'static str,
-    pub name: &'static str,
+    pub name: Text,
     pub domains: &'static [&'static str],
     /// A block list (Listas page) instead of fixed domains: turning the service
     /// on creates or enables the list.
@@ -24,19 +24,25 @@ pub struct Service {
 
 pub struct Card {
     pub id: &'static str,
-    pub name: &'static str,
-    pub about: &'static str,
+    pub name: Text,
+    pub about: Text,
     pub services: &'static [Service],
 }
 
+/// A service named after its brand (the same name in every language).
 const fn s(id: &'static str, name: &'static str, domains: &'static [&'static str]) -> Service {
+    Service { id, name: Text::new(name, name, name), domains, list: None, rewrite: None }
+}
+
+/// A service whose name is a phrase, in the three languages.
+const fn st(id: &'static str, name: Text, domains: &'static [&'static str]) -> Service {
     Service { id, name, domains, list: None, rewrite: None }
 }
 
 /// Google search hosts for the countries a Brazilian home most likely ends up on.
 const GOOGLE_HOSTS: &[&str] = &["www.google.com", "google.com", "www.google.com.br", "google.com.br", "www.google.pt", "google.pt", "www.google.com.ar", "google.com.ar", "www.google.com.mx", "google.com.mx", "www.google.es", "google.es", "www.google.co.uk", "google.co.uk", "www.google.ca", "google.ca", "www.google.de", "google.de", "www.google.fr", "google.fr", "www.google.it", "google.it", "www.google.cl", "google.cl", "www.google.com.co", "google.com.co", "www.google.com.pe", "google.com.pe", "www.google.com.py", "google.com.py", "www.google.com.uy", "google.com.uy"];
 
-const fn safe(id: &'static str, name: &'static str, hosts: &'static [&'static str], target: &'static str) -> Service {
+const fn safe(id: &'static str, name: Text, hosts: &'static [&'static str], target: &'static str) -> Service {
     Service { id, name, domains: hosts, list: None, rewrite: Some(target) }
 }
 
@@ -50,8 +56,8 @@ pub const NSFW_LIST: (&str, &str) =
 pub const CATALOG: &[Card] = &[
     Card {
         id: "social",
-        name: "Redes sociais",
-        about: "Feeds, fotos e vídeos curtos.",
+        name: Text::new("Redes sociais", "Social networks", "Redes sociales"),
+        about: Text::new("Feeds, fotos e vídeos curtos.", "Feeds, photos and short videos.", "Feeds, fotos y videos cortos."),
         services: &[
             s("facebook", "Facebook", &["facebook.com", "fb.com", "facebook.net", "fbsbx.com"]),
             s("instagram", "Instagram", &["instagram.com", "cdninstagram.com", "ig.me"]),
@@ -68,8 +74,8 @@ pub const CATALOG: &[Card] = &[
     },
     Card {
         id: "messages",
-        name: "Mensagens",
-        about: "Aplicativos de conversa.",
+        name: Text::new("Mensagens", "Messaging", "Mensajería"),
+        about: Text::new("Aplicativos de conversa.", "Chat apps.", "Aplicaciones de chat."),
         services: &[
             s("whatsapp", "WhatsApp", &["whatsapp.com", "whatsapp.net", "wa.me"]),
             s("telegram", "Telegram", &["telegram.org", "t.me", "telegram.me"]),
@@ -77,8 +83,8 @@ pub const CATALOG: &[Card] = &[
     },
     Card {
         id: "video",
-        name: "Vídeo e streaming",
-        about: "Filmes, séries e transmissões ao vivo.",
+        name: Text::new("Vídeo e streaming", "Video and streaming", "Video y streaming"),
+        about: Text::new("Filmes, séries e transmissões ao vivo.", "Movies, series and live streams.", "Películas, series y transmisiones en vivo."),
         services: &[
             s("youtube", "YouTube", &["youtube.com", "youtu.be", "ytimg.com", "googlevideo.com", "youtube-nocookie.com", "youtubei.googleapis.com"]),
             s("netflix", "Netflix", &["netflix.com", "nflxvideo.net", "nflximg.net", "nflxext.com", "nflxso.net"]),
@@ -91,8 +97,8 @@ pub const CATALOG: &[Card] = &[
     },
     Card {
         id: "shopping",
-        name: "Compras online",
-        about: "Lojas e marketplaces.",
+        name: Text::new("Compras online", "Online shopping", "Compras en línea"),
+        about: Text::new("Lojas e marketplaces.", "Stores and marketplaces.", "Tiendas y marketplaces."),
         services: &[
             s("mercadolivre", "Mercado Livre", &["mercadolivre.com.br", "mercadolibre.com", "mlstatic.com"]),
             s("shopee", "Shopee", &["shopee.com.br", "shopee.com", "susercontent.com"]),
@@ -108,17 +114,17 @@ pub const CATALOG: &[Card] = &[
     },
     Card {
         id: "bets",
-        name: "Apostas",
-        about: "Bets e cassinos online.",
+        name: Text::new("Apostas", "Betting", "Apuestas"),
+        about: Text::new("Bets e cassinos online.", "Betting sites and online casinos.", "Casas de apuestas y casinos en línea."),
         services: &[
-            s("bets-br", "Bets legalizadas no Brasil (.bet.br)", &["bet.br"]),
-            s("bets-other", "Outras bets", &["bet365.com", "betano.com", "blaze.com", "stake.com", "pixbet.com", "betnacional.com", "esportesdasorte.com"]),
+            st("bets-br", Text::new("Bets legalizadas no Brasil (.bet.br)", "Licensed betting in Brazil (.bet.br)", "Apuestas legales en Brasil (.bet.br)"), &["bet.br"]),
+            st("bets-other", Text::new("Outras bets", "Other betting sites", "Otras casas de apuestas"), &["bet365.com", "betano.com", "blaze.com", "stake.com", "pixbet.com", "betnacional.com", "esportesdasorte.com"]),
         ],
     },
     Card {
         id: "games",
-        name: "Jogos",
-        about: "Jogos online e lojas de jogos.",
+        name: Text::new("Jogos", "Games", "Juegos"),
+        about: Text::new("Jogos online e lojas de jogos.", "Online games and game stores.", "Juegos en línea y tiendas de juegos."),
         services: &[
             s("roblox", "Roblox", &["roblox.com", "rbxcdn.com"]),
             s("epic", "Fortnite / Epic Games", &["epicgames.com", "fortnite.com"]),
@@ -128,38 +134,38 @@ pub const CATALOG: &[Card] = &[
     },
     Card {
         id: "adult",
-        name: "Conteúdo adulto",
-        about: "Sites pornográficos.",
+        name: Text::new("Conteúdo adulto", "Adult content", "Contenido para adultos"),
+        about: Text::new("Sites pornográficos.", "Porn sites.", "Sitios pornográficos."),
         services: &[
             s("adult-sites", "Principais sites", &["pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com", "youporn.com", "onlyfans.com", "chaturbate.com", "stripchat.com"]),
             s("unfiltered-search", "Buscadores sem filtro", &["yandex.com", "yandex.ru", "ya.ru", "yandex.com.br", "search.brave.com", "search.yahoo.com", "ecosia.org", "startpage.com"]),
-            Service { id: "nsfw-list", name: "Lista NSFW (milhares de sites)", domains: &[], list: Some(NSFW_LIST), rewrite: None },
+            Service { id: "nsfw-list", name: Text::new("Lista NSFW (milhares de sites)", "NSFW list (thousands of sites)", "Lista NSFW (miles de sitios)"), domains: &[], list: Some(NSFW_LIST), rewrite: None },
         ],
     },
     Card {
         id: "safesearch",
-        name: "Busca segura",
-        about: "Liga a Busca Segura e o Modo restrito sem bloquear os sites.",
+        name: Text::new("Busca segura", "Safe search", "Búsqueda segura"),
+        about: Text::new("Liga a Busca Segura e o Modo restrito sem bloquear os sites.", "Turns on SafeSearch and Restricted Mode without blocking the sites.", "Activa la Búsqueda segura y el Modo restringido sin bloquear los sitios."),
         services: &[
-            safe("google-safe", "Google (Busca Segura)", GOOGLE_HOSTS, "forcesafesearch.google.com"),
-            safe("youtube-moderate", "YouTube restrito (moderado)", YOUTUBE_HOSTS, "restrictmoderate.youtube.com"),
-            safe("youtube-strict", "YouTube restrito (rigoroso)", YOUTUBE_HOSTS, "restrict.youtube.com"),
-            safe("bing-safe", "Bing (SafeSearch)", &["www.bing.com", "bing.com"], "strict.bing.com"),
-            safe("ddg-safe", "DuckDuckGo (Safe Search)", &["duckduckgo.com", "www.duckduckgo.com", "start.duckduckgo.com"], "safe.duckduckgo.com"),
+            safe("google-safe", Text::new("Google (Busca Segura)", "Google (SafeSearch)", "Google (Búsqueda segura)"), GOOGLE_HOSTS, "forcesafesearch.google.com"),
+            safe("youtube-moderate", Text::new("YouTube restrito (moderado)", "YouTube restricted (moderate)", "YouTube restringido (moderado)"), YOUTUBE_HOSTS, "restrictmoderate.youtube.com"),
+            safe("youtube-strict", Text::new("YouTube restrito (rigoroso)", "YouTube restricted (strict)", "YouTube restringido (estricto)"), YOUTUBE_HOSTS, "restrict.youtube.com"),
+            safe("bing-safe", Text::new("Bing (SafeSearch)", "Bing (SafeSearch)", "Bing (SafeSearch)"), &["www.bing.com", "bing.com"], "strict.bing.com"),
+            safe("ddg-safe", Text::new("DuckDuckGo (Safe Search)", "DuckDuckGo (Safe Search)", "DuckDuckGo (Safe Search)"), &["duckduckgo.com", "www.duckduckgo.com", "start.duckduckgo.com"], "safe.duckduckgo.com"),
         ],
     },
     Card {
         id: "bypass",
-        name: "Burlar o bloqueio",
-        about: "A lista HaGeZi Bypass já barra DNS por fora e VPNs para todos. Use aqui para barrar só em alguns aparelhos ou horários. Uma VPN já instalada que conecta direto por IP o DNS não consegue barrar.",
+        name: Text::new("Burlar o bloqueio", "Getting around the block", "Saltarse el bloqueo"),
+        about: Text::new("A lista HaGeZi Bypass já barra DNS por fora e VPNs para todos. Use aqui para barrar só em alguns aparelhos ou horários. Uma VPN já instalada que conecta direto por IP o DNS não consegue barrar.", "The HaGeZi Bypass list already blocks outside DNS and VPNs for everyone. Use this to block them only on some devices or at some hours. DNS cannot block a VPN that is already installed and connects straight to an IP.", "La lista HaGeZi Bypass ya bloquea DNS externos y VPN para todos. Úsala aquí para bloquearlos solo en algunos dispositivos u horarios. El DNS no puede bloquear una VPN ya instalada que se conecta directo por IP."),
         services: &[
-            s("doh", "DNS seguro (navegadores e Android)", &[
+            st("doh", Text::new("DNS seguro (navegadores e Android)", "Secure DNS (browsers and Android)", "DNS seguro (navegadores y Android)"), &[
                 "use-application-dns.net", "dns.google", "dns.google.com", "cloudflare-dns.com", "one.one.one.one", "quad9.net",
                 "adguard-dns.com", "dns.adguard.com", "nextdns.io", "doh.opendns.com", "doh.cleanbrowsing.org", "dns.mullvad.net",
                 "doh.dns.sb", "dns.controld.com", "freedns.controld.com",
             ]),
-            s("private-relay", "Retransmissão Privada do iCloud", &["mask.icloud.com", "mask-h2.icloud.com"]),
-            s("vpn", "Apps de VPN e Tor", &[
+            st("private-relay", Text::new("Retransmissão Privada do iCloud", "iCloud Private Relay", "Relay privado de iCloud"), &["mask.icloud.com", "mask-h2.icloud.com"]),
+            st("vpn", Text::new("Apps de VPN e Tor", "VPN and Tor apps", "Apps de VPN y Tor"), &[
                 "nordvpn.com", "expressvpn.com", "surfshark.com", "protonvpn.com", "windscribe.com", "tunnelbear.com",
                 "hotspotshield.com", "psiphon.ca", "cloudflareclient.com", "cyberghostvpn.com", "privateinternetaccess.com",
                 "ipvanish.com", "hide.me", "urban-vpn.com", "torproject.org",
@@ -200,12 +206,12 @@ pub async fn enabled(state: &AppState) -> anyhow::Result<BTreeSet<String>> {
 }
 
 /// (service name, domain) pairs for the engine's block layer.
-pub fn engine_input(on: &BTreeSet<String>) -> Vec<(String, String)> {
+pub fn engine_input(on: &BTreeSet<String>, lang: Lang) -> Vec<(String, String)> {
     CATALOG
         .iter()
         .flat_map(|c| c.services)
         .filter(|s| on.contains(s.id) && s.rewrite.is_none())
-        .flat_map(|s| s.domains.iter().map(move |d| (s.name.to_string(), d.to_string())))
+        .flat_map(move |s| s.domains.iter().map(move |d| (s.name.get(lang).to_string(), d.to_string())))
         .collect()
 }
 

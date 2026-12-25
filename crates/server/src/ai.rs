@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::db::now_ms;
-use crate::i18n::{Msg, Text};
+use crate::i18n::{Lang, Msg, Text};
 use crate::tx;
 use crate::state::AppState;
 
@@ -141,7 +141,7 @@ pub struct Reply {
 
 #[async_trait]
 pub trait Classifier: Send + Sync {
-    async fn classify(&self, model: &str, key: &str, domains: &[String]) -> anyhow::Result<Reply>;
+    async fn classify(&self, model: &str, key: &str, domains: &[String], lang: Lang) -> anyhow::Result<Reply>;
 }
 
 /// US$ per million tokens: input, cached input, output (Standard tier, short context).
@@ -196,15 +196,23 @@ unsure (não dá para saber pelo nome e pelo que você conhece). \
 Login, notificações push, atualizações, certificados (OCSP), CDNs, APIs de aplicativos, mapas, lojas de apps, \
 e-mail e armazenamento são normal, mesmo de empresas que também fazem anúncios. \
 Bloquear um serviço necessário quebra a internet da casa: só use ad, tracker ou malware quando tiver certeza. \
-Devolva todos os domínios recebidos, escritos igual. O motivo vai em português do Brasil, curto (até 12 palavras).";
+Devolva todos os domínios recebidos, escritos igual. ";
+
+fn reason_language(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Pt => "O motivo vai em português do Brasil, curto (até 12 palavras).",
+        Lang::En => "Write the reason in English, short (up to 12 words).",
+        Lang::Es => "Escribe el motivo en español, corto (hasta 12 palabras).",
+    }
+}
 
 /// Body for POST /v1/responses with a strict JSON schema.
-pub fn request_body(model: &str, domains: &[String]) -> Value {
+pub fn request_body(model: &str, domains: &[String], lang: Lang) -> Value {
     json!({
         "model": model,
         "store": false,
         "input": [
-            { "role": "system", "content": INSTRUCTIONS },
+            { "role": "system", "content": format!("{INSTRUCTIONS}{}", reason_language(lang)) },
             { "role": "user", "content": format!("Domínios:\n{}", domains.join("\n")) }
         ],
         "text": { "format": {
@@ -293,12 +301,12 @@ pub struct OpenAi;
 
 #[async_trait]
 impl Classifier for OpenAi {
-    async fn classify(&self, model: &str, key: &str, domains: &[String]) -> anyhow::Result<Reply> {
+    async fn classify(&self, model: &str, key: &str, domains: &[String], lang: Lang) -> anyhow::Result<Reply> {
         let resp = client()
             .post(format!("{ENDPOINT}/responses"))
             .bearer_auth(key.trim())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(serde_json::to_vec(&request_body(model, domains))?)
+            .body(serde_json::to_vec(&request_body(model, domains, lang))?)
             .send()
             .await
             .map_err(|e| Msg(tx!("Não consegui falar com a OpenAI: {}", "Could not reach OpenAI: {}", "No pude hablar con OpenAI: {}", e)))?;
@@ -511,7 +519,7 @@ pub async fn review(state: &AppState, domains: Vec<String>, source: Source) -> a
 
     let classifier = state.ai.classifier.load_full();
     for chunk in todo.chunks(BATCH) {
-        let reply = match classifier.classify(&settings.model, &settings.api_key, chunk).await {
+        let reply = match classifier.classify(&settings.model, &settings.api_key, chunk, state.lang.get()).await {
             Ok(r) => r,
             Err(e) => {
                 state.ai.set_error(Some(format!("{e:#}")));

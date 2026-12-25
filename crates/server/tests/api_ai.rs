@@ -10,7 +10,7 @@ struct FakeAi;
 
 #[async_trait]
 impl Classifier for FakeAi {
-    async fn classify(&self, _model: &str, _key: &str, domains: &[String]) -> anyhow::Result<Reply> {
+    async fn classify(&self, _model: &str, _key: &str, domains: &[String], _lang: addns::i18n::Lang) -> anyhow::Result<Reply> {
         let verdicts = domains
             .iter()
             .map(|d| Classified {

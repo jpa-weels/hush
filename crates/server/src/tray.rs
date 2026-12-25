@@ -13,6 +13,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MSG, SW_SHOWNORMAL, WM_TIMER,
 };
 
+use addns::i18n::{Lang, StartError, StartKind, Text};
+use addns::tx;
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+
 use crate::Running;
 
 const APP: &str = "Hush";
@@ -34,8 +38,43 @@ fn confirm(text: &str) -> bool {
 }
 
 /// Shows the setup code without blocking the tray.
-fn show_code(code: String, intro: &'static str) {
-    std::thread::spawn(move || message(&format!("{intro}\n\nUse este código para criar seu login: {code}"), false));
+fn show_code(code: String, intro: Text, lang: Lang) {
+    let text = tx!(
+        "{}\n\nUse este código para criar seu login: {}",
+        "{}\n\nUse this code to create your login: {}",
+        "{}\n\nUsa este código para crear tu acceso: {}",
+        intro.get(lang),
+        code
+    );
+    std::thread::spawn(move || message(text.get(lang), false));
+}
+
+/// Language of Windows, for messages shown before the server has started
+/// (the install's language is in its database).
+fn os_lang() -> Lang {
+    // primary language id: the low 10 bits of the LANGID
+    match unsafe { GetUserDefaultUILanguage() } & 0x3ff {
+        0x16 => Lang::Pt,
+        0x0a => Lang::Es,
+        _ => Lang::En,
+    }
+}
+
+fn blocking_text(paused: bool) -> Text {
+    if paused {
+        Text::new("Ativar bloqueio", "Turn blocking on", "Activar bloqueo")
+    } else {
+        Text::new("Desativar bloqueio", "Turn blocking off", "Desactivar bloqueo")
+    }
+}
+
+fn tooltip(paused: bool, lang: Lang) -> String {
+    let t = if paused {
+        tx!("{} · bloqueio desativado", "{} · blocking off", "{} · bloqueo desactivado", APP)
+    } else {
+        tx!("{} · bloqueando anúncios", "{} · blocking ads", "{} · bloqueando anuncios", APP)
+    };
+    t.get(lang).to_string()
 }
 
 fn open_url(url: &str) {
@@ -92,22 +131,39 @@ fn init_log() {
 
 struct Items {
     tray: TrayIcon,
+    open: MenuItem,
     toggle: MenuItem,
-    paused_shown: bool,
+    autostart: CheckMenuItem,
+    reset: MenuItem,
+    quit: MenuItem,
+    info_panel: MenuItem,
+    info_dns: MenuItem,
+    panel_url: String,
+    dns_ip: String,
+    /// What the menu shows now: (paused, language). `None` before the first refresh.
+    shown: Option<(bool, Lang)>,
 }
 
 impl Items {
-    /// Mirrors the pause state, which the panel can also change.
+    /// Mirrors the pause state and the language, which the panel can also change.
     fn refresh(&mut self, running: &Running) {
-        let paused = running.state.paused_until().is_some();
-        if paused == self.paused_shown {
+        let now = (running.state.paused_until().is_some(), running.state.lang.get());
+        if self.shown == Some(now) {
             return;
         }
-        self.paused_shown = paused;
-        self.toggle.set_text(if paused { "Ativar bloqueio" } else { "Desativar bloqueio" });
+        let (paused, lang) = now;
+        if self.shown.map(|(_, l)| l) != Some(lang) {
+            self.open.set_text(Text::new("Mostrar painel", "Show panel", "Mostrar panel").get(lang));
+            self.autostart.set_text(Text::new("Iniciar com o Windows", "Start with Windows", "Iniciar con Windows").get(lang));
+            self.reset.set_text(Text::new("Redefinir senha do painel…", "Reset panel password…", "Restablecer contraseña del panel…").get(lang));
+            self.quit.set_text(Text::new("Sair", "Quit", "Salir").get(lang));
+            self.info_panel.set_text(tx!("Painel: {}", "Panel: {}", "Panel: {}", self.panel_url).get(lang));
+            self.info_dns.set_text(tx!("DNS para os aparelhos: {}", "DNS for devices: {}", "DNS para los dispositivos: {}", self.dns_ip).get(lang));
+        }
+        self.shown = Some(now);
+        self.toggle.set_text(blocking_text(paused).get(lang));
         let _ = self.tray.set_icon(Some(icon(paused)));
-        let tip = if paused { format!("{APP} · bloqueio desativado") } else { format!("{APP} · bloqueando anúncios") };
-        let _ = self.tray.set_tooltip(Some(tip));
+        let _ = self.tray.set_tooltip(Some(tooltip(paused, lang)));
     }
 }
 
@@ -117,34 +173,48 @@ pub fn main() {
 
     let rt = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,
-        Err(e) => return message(&format!("Não consegui iniciar: {e}"), true),
+        Err(e) => return message(tx!("Não consegui iniciar: {}", "Could not start: {}", "No pude iniciar: {}", e).get(os_lang()), true),
     };
     let running = match rt.block_on(crate::start()) {
         Ok(r) => r,
         Err(e) => {
             tracing::error!("{e:#}");
-            let text = format!("{e:#}");
-            let hint = if text.contains("painel") {
-                "\n\nOutros programas usam essa porta e as seguintes. Feche algum deles, ou mude a porta na linha http_listen do config.toml, na pasta do Hush.exe."
-            } else if text.contains("53") {
-                "\n\nTalvez outro programa já use a porta 53 (outro DNS, Docker ou o próprio Hush já aberto)."
-            } else {
-                ""
+            let lang = os_lang();
+            let start = e.chain().find_map(|c| c.downcast_ref::<StartError>());
+            let detail = match start {
+                Some(s) => s.text.get(lang).to_string(),
+                None => format!("{e:#}"),
             };
-            return message(&format!("O {APP} não conseguiu iniciar.\n\n{e:#}{hint}"), true);
+            let hint = match start.map(|s| s.kind) {
+                Some(StartKind::Panel) => Text::new(
+                    "\n\nOutros programas usam essa porta e as seguintes. Feche algum deles, ou mude a porta na linha http_listen do config.toml, na pasta do Hush.exe.",
+                    "\n\nOther programs are using this port and the next ones. Close one of them, or change the port in the http_listen line of config.toml, in the Hush.exe folder.",
+                    "\n\nOtros programas usan este puerto y los siguientes. Cierra alguno, o cambia el puerto en la línea http_listen de config.toml, en la carpeta de Hush.exe.",
+                ),
+                Some(StartKind::Dns) => Text::new(
+                    "\n\nTalvez outro programa já use a porta 53 (outro DNS, Docker ou o próprio Hush já aberto).",
+                    "\n\nAnother program may already use port 53 (another DNS, Docker or Hush itself already open).",
+                    "\n\nQuizás otro programa ya usa el puerto 53 (otro DNS, Docker o el propio Hush ya abierto).",
+                ),
+                None => Text::same(""),
+            };
+            let text = tx!("O {} não conseguiu iniciar.\n\n{}{}", "{} could not start.\n\n{}{}", "{} no pudo iniciar.\n\n{}{}", APP, detail, hint.get(lang));
+            return message(text.get(lang), true);
         }
     };
 
     let dns_ip = addns::config::lan_ip().map(|ip| ip.to_string()).unwrap_or_else(|| "127.0.0.1".into());
 
+    let lang = || running.state.lang.get();
+    // texts are filled in by Items::refresh, in the install's language
     let menu = Menu::new();
-    let open = MenuItem::new("Mostrar painel", true, None);
-    let toggle = MenuItem::new("Desativar bloqueio", true, None);
-    let autostart = CheckMenuItem::new("Iniciar com o Windows", true, autostart_enabled(), None);
-    let reset = MenuItem::new("Redefinir senha do painel…", true, None);
-    let quit = MenuItem::new("Sair", true, None);
-    let info_panel = MenuItem::new(format!("Painel: {}", running.panel_url), false, None);
-    let info_dns = MenuItem::new(format!("DNS para os aparelhos: {dns_ip}"), false, None);
+    let open = MenuItem::new("", true, None);
+    let toggle = MenuItem::new("", true, None);
+    let autostart = CheckMenuItem::new("", true, autostart_enabled(), None);
+    let reset = MenuItem::new("", true, None);
+    let quit = MenuItem::new("", true, None);
+    let info_panel = MenuItem::new("", false, None);
+    let info_dns = MenuItem::new("", false, None);
     let _ = menu.append_items(&[
         &open,
         &toggle,
@@ -160,30 +230,46 @@ pub fn main() {
     let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip(format!("{APP} · bloqueando anúncios"))
+        .with_tooltip(tooltip(false, lang()))
         .with_icon(icon(false))
         .build()
     {
         Ok(t) => t,
-        Err(e) => return message(&format!("Não consegui criar o ícone na barra de tarefas: {e}"), true),
+        Err(e) => {
+            let text = tx!("Não consegui criar o ícone na barra de tarefas: {}", "Could not create the taskbar icon: {}", "No pude crear el ícono en la barra de tareas: {}", e);
+            return message(text.get(lang()), true);
+        }
     };
-    let mut items = Items { tray, toggle, paused_shown: false };
+    let mut items = Items {
+        tray,
+        open,
+        toggle,
+        autostart,
+        reset,
+        quit,
+        info_panel,
+        info_dns,
+        panel_url: running.panel_url.clone(),
+        dns_ip,
+        shown: None,
+    };
     items.refresh(&running);
 
     if let Some(old) = running.panel_moved_from {
-        message(
-            &format!(
-                "A porta {old} já estava em uso por outro programa, então o painel agora abre em:\n\n{}\n\nEsse endereço fica guardado no config.toml, na pasta do Hush.exe, e também aparece no menu do ícone.",
-                running.panel_url
-            ),
-            false,
+        let text = tx!(
+            "A porta {} já estava em uso por outro programa, então o painel agora abre em:\n\n{}\n\nEsse endereço fica guardado no config.toml, na pasta do Hush.exe, e também aparece no menu do ícone.",
+            "Port {} was already used by another program, so the panel now opens at:\n\n{}\n\nThis address is saved in config.toml, in the Hush.exe folder, and also shows in the icon menu.",
+            "El puerto {} ya lo usaba otro programa, así que el panel ahora abre en:\n\n{}\n\nEsta dirección queda guardada en config.toml, en la carpeta de Hush.exe, y también aparece en el menú del ícono.",
+            old,
+            running.panel_url
         );
+        message(text.get(lang()), false);
     }
 
     // First run: there is no login yet, so open the panel and show the code.
     if let Some(code) = running.api.setup_code() {
         open_url(&running.panel_url);
-        show_code(code, "Primeiro acesso ao painel.");
+        show_code(code, Text::new("Primeiro acesso ao painel.", "First access to the panel.", "Primer acceso al panel."), lang());
     }
 
     let menu_rx = MenuEvent::receiver();
@@ -208,7 +294,7 @@ pub fn main() {
             }
         }
         while let Ok(ev) = menu_rx.try_recv() {
-            if ev.id == *open.id() {
+            if ev.id == *items.open.id() {
                 open_url(&running.panel_url);
             } else if ev.id == *items.toggle.id() {
                 if running.state.paused_until().is_some() {
@@ -217,23 +303,32 @@ pub fn main() {
                     running.state.pause_for(None);
                 }
                 items.refresh(&running);
-            } else if ev.id == *autostart.id() {
-                let want = autostart.is_checked();
+            } else if ev.id == *items.autostart.id() {
+                let want = items.autostart.is_checked();
                 if let Err(e) = set_autostart(want) {
-                    autostart.set_checked(!want);
-                    message(&format!("Não consegui mudar o início com o Windows: {e}"), true);
+                    items.autostart.set_checked(!want);
+                    let text = tx!("Não consegui mudar o início com o Windows: {}", "Could not change starting with Windows: {}", "No pude cambiar el inicio con Windows: {}", e);
+                    message(text.get(lang()), true);
                 }
-            } else if ev.id == *reset.id() {
-                if confirm("Esqueceu a senha?\n\nIsso apaga o login do painel e gera um código novo para criar outro. O bloqueio e as configurações continuam iguais.\n\nContinuar?") {
+            } else if ev.id == *items.reset.id() {
+                let ask = Text::new(
+                    "Esqueceu a senha?\n\nIsso apaga o login do painel e gera um código novo para criar outro. O bloqueio e as configurações continuam iguais.\n\nContinuar?",
+                    "Forgot the password?\n\nThis deletes the panel login and makes a new code to create another one. Blocking and settings stay the same.\n\nContinue?",
+                    "¿Olvidaste la contraseña?\n\nEsto borra el acceso al panel y genera un código nuevo para crear otro. El bloqueo y los ajustes siguen igual.\n\n¿Continuar?",
+                );
+                if confirm(ask.get(lang())) {
                     match rt.block_on(running.api.reset_access()) {
                         Ok(code) => {
                             open_url(&running.panel_url);
-                            show_code(code, "Acesso ao painel redefinido.");
+                            show_code(code, Text::new("Acesso ao painel redefinido.", "Panel access reset.", "Acceso al panel restablecido."), lang());
                         }
-                        Err(e) => message(&format!("Não consegui redefinir a senha: {e:#}"), true),
+                        Err(e) => {
+                            let text = tx!("Não consegui redefinir a senha: {:#}", "Could not reset the password: {:#}", "No pude restablecer la contraseña: {:#}", e);
+                            message(text.get(lang()), true);
+                        }
                     }
                 }
-            } else if ev.id == *quit.id() {
+            } else if ev.id == *items.quit.id() {
                 unsafe { PostQuitMessage(0) };
             }
         }

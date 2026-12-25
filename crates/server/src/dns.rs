@@ -24,11 +24,15 @@ pub async fn run_dns(state: Arc<AppState>, addrs: &[SocketAddr]) -> anyhow::Resu
     let mut bound = Vec::new();
     for addr in addrs {
         let bind_err = |e: std::io::Error| {
-            anyhow::anyhow!(
-                "Não consegui abrir a porta {} em {}. Outro programa está usando ou falta permissão (Linux: rode como root ou dê CAP_NET_BIND_SERVICE). Detalhe: {e}",
+            let text = crate::tx!(
+                "Não consegui abrir a porta {} em {}. Outro programa está usando ou falta permissão (Linux: rode como root ou dê CAP_NET_BIND_SERVICE). Detalhe: {}",
+                "Could not open port {} on {}. Another program is using it or permission is missing (Linux: run as root or grant CAP_NET_BIND_SERVICE). Detail: {}",
+                "No pude abrir el puerto {} en {}. Otro programa lo está usando o falta permiso (Linux: ejecuta como root o da CAP_NET_BIND_SERVICE). Detalle: {}",
                 addr.port(),
-                addr.ip()
-            )
+                addr.ip(),
+                e
+            );
+            anyhow::Error::new(crate::i18n::StartError { kind: crate::i18n::StartKind::Dns, text })
         };
         let udp = match bind_udp(*addr) {
             Ok(u) => u,
@@ -46,7 +50,8 @@ pub async fn run_dns(state: Arc<AppState>, addrs: &[SocketAddr]) -> anyhow::Resu
         bound.push(local);
     }
     if bound.is_empty() {
-        anyhow::bail!("Nenhum endereço de DNS pôde ser aberto");
+        let text = crate::i18n::Text::new("Nenhum endereço de DNS pôde ser aberto", "No DNS address could be opened", "No se pudo abrir ninguna dirección de DNS");
+        return Err(crate::i18n::StartError { kind: crate::i18n::StartKind::Dns, text }.into());
     }
     Ok(bound)
 }

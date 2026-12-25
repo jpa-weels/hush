@@ -342,3 +342,16 @@ async fn adult_card_can_block_search_engines_without_a_safe_mode_and_google_cove
     assert!(matches!(engine.decide("www.google.pt").reason, Reason::SafeSearch { .. }));
     assert_eq!(engine.decide("www.yahoo.com").reason, Reason::None, "o portal do Yahoo continua");
 }
+
+#[tokio::test]
+async fn cards_follow_the_language() {
+    let a = logged().await;
+    a.call(Method::PUT, "/api/language", Some(json!({"language": "es"}))).await;
+    let (_, v, _) = a.call(Method::GET, "/api/categories", None).await;
+    assert_eq!(card(&v, "social")["name"], "Redes sociales");
+    assert_eq!(service(&v, "doh")["name"], "DNS seguro (navegadores y Android)");
+    a.call(Method::PUT, "/api/language", Some(json!({"language": "en"}))).await;
+    let (_, v, _) = a.call(Method::GET, "/api/categories", None).await;
+    assert_eq!(card(&v, "social")["name"], "Social networks");
+    assert_eq!(service(&v, "facebook")["name"], "Facebook");
+}

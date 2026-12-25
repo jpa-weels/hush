@@ -89,6 +89,28 @@ pub fn text_of(e: &anyhow::Error) -> Text {
     e.chain().find_map(|c| c.downcast_ref::<Msg>()).map(|m| m.0.clone()).unwrap_or_else(|| Text::same(format!("{e:#}")))
 }
 
+/// What failed on start, so the Windows tray can say how to fix it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartKind {
+    Panel,
+    Dns,
+}
+
+/// A start failure: its kind, and the message in the three languages.
+#[derive(Debug)]
+pub struct StartError {
+    pub kind: StartKind,
+    pub text: Text,
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text.pt)
+    }
+}
+
+impl std::error::Error for StartError {}
+
 /// `tx!("{n} sites", "{n} sites", "{n} sitios")`: a [`Text`] built with `format!`.
 #[macro_export]
 macro_rules! tx {

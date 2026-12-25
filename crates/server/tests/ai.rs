@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use addns::ai::{self, AiSettings, Category, Classified, Classifier, Reply, Source, Usage};
 use addns::db::querylog::LogWriter;
+use addns::i18n::Lang;
 use addns::db::Db;
 use addns::dns::run_dns;
 use addns::state::{AppState, RuntimeSettings};
@@ -26,7 +27,7 @@ struct FakeAi {
 
 #[async_trait]
 impl Classifier for FakeAi {
-    async fn classify(&self, _model: &str, _key: &str, domains: &[String]) -> anyhow::Result<Reply> {
+    async fn classify(&self, _model: &str, _key: &str, domains: &[String], _lang: Lang) -> anyhow::Result<Reply> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.asked.lock().unwrap().push(domains.to_vec());
         let verdicts = domains
@@ -65,13 +66,21 @@ fn auto_block() -> AutoConfig {
 
 #[test]
 fn request_asks_for_strict_json_and_does_not_store() {
-    let b = ai::request_body("gpt-6-luna", &["ads.x.com".into(), "push.apple.com".into()]);
+    let b = ai::request_body("gpt-6-luna", &["ads.x.com".into(), "push.apple.com".into()], Lang::Pt);
     assert_eq!(b["model"], "gpt-6-luna");
     assert_eq!(b["store"], false);
     assert_eq!(b["text"]["format"]["type"], "json_schema");
     assert_eq!(b["text"]["format"]["strict"], true);
     let user = b["input"][1]["content"].as_str().unwrap();
     assert!(user.contains("ads.x.com") && user.contains("push.apple.com"));
+}
+
+#[test]
+fn the_reason_language_follows_the_install() {
+    let system = |l| ai::request_body("gpt-6-luna", &["ads.x.com".into()], l)["input"][0]["content"].as_str().unwrap().to_string();
+    assert!(system(Lang::Pt).contains("português"));
+    assert!(system(Lang::En).contains("English"));
+    assert!(system(Lang::Es).contains("español"));
 }
 
 #[test]

@@ -26,8 +26,9 @@ pub async fn rebuild_engine(state: &AppState) -> anyhow::Result<()> {
     let auto = state.settings.load().auto;
     let auto_ignore: Vec<String> = state.db.setting_get::<Vec<String>>("auto_ignore").await?.unwrap_or_default();
     let now = crate::categories::blocked_now(state).await?;
-    let category_block = crate::categories::engine_input(&now.network);
-    let category_by_client: Vec<_> = now.devices.iter().map(|(ip, set)| (ip.clone(), crate::categories::engine_input(set))).collect();
+    let lang = state.lang.get();
+    let category_block = crate::categories::engine_input(&now.network, lang);
+    let category_by_client: Vec<_> = now.devices.iter().map(|(ip, set)| (ip.clone(), crate::categories::engine_input(set, lang))).collect();
     let rewrite = crate::categories::rewrite_input(&now.network);
     let rewrite_by_client: Vec<_> = now.devices.iter().map(|(ip, set)| (ip.clone(), crate::categories::rewrite_input(set))).collect();
     let paths: Vec<(ListId, PathBuf)> = lists.iter().filter(|l| l.enabled).map(|l| (l.id, list_path(state, l.id))).collect();

@@ -21,6 +21,7 @@ async fn list_enabled(state: &AppState, url: &str) -> anyhow::Result<bool> {
 }
 
 pub async fn categories(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Value>> {
+    let lang = api.app.lang.get();
     let on = categories::enabled(&api.app).await?;
     let schedules = categories::schedules(&api.app).await?;
     let now = categories::now_moment(&api.app);
@@ -41,11 +42,11 @@ pub async fn categories(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiRes
                 ),
             };
             services.push(json!({
-                "id": s.id, "name": s.name, "domains": s.domains, "list": s.list.is_some(), "rewrite": s.rewrite, "enabled": enabled,
+                "id": s.id, "name": s.name.get(lang), "domains": s.domains, "list": s.list.is_some(), "rewrite": s.rewrite, "enabled": enabled,
                 "blocked_now": blocked_now, "next_change": next, "schedules": of(s.id),
             }));
         }
-        cards.push(json!({ "id": c.id, "name": c.name, "about": c.about, "services": services, "schedules": of(c.id) }));
+        cards.push(json!({ "id": c.id, "name": c.name.get(lang), "about": c.about.get(lang), "services": services, "schedules": of(c.id) }));
     }
     Ok(Json(Value::Array(cards)))
 }
@@ -229,6 +230,7 @@ fn service_of(domain: &str) -> Option<(&'static categories::Card, &'static categ
 
 /// Per service a device used: queries, blocked tries, minutes with DNS activity, last time.
 pub async fn usage(_: AuthUser, State(api): State<Arc<ApiState>>, axum::extract::Query(q): axum::extract::Query<UsageQuery>) -> ApiResult<Json<Value>> {
+    let lang = api.app.lang.get();
     let now = categories::now_ms();
     let from = if q.days <= 1 {
         let off = api.app.settings.load().tz_offset_min as i64 * 60_000;
@@ -280,7 +282,7 @@ pub async fn usage(_: AuthUser, State(api): State<Arc<ApiState>>, axum::extract:
             })
             .await?;
         out.push(json!({
-            "card": card.id, "card_name": card.name, "service": svc.id, "name": svc.name,
+            "card": card.id, "card_name": card.name.get(lang), "service": svc.id, "name": svc.name.get(lang),
             "queries": n, "blocked": blocked, "minutes": minutes, "last_ts": last,
         }));
     }
