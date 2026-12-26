@@ -148,7 +148,24 @@ pub async fn upstreams(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResu
 pub async fn upstreams_put(_: AuthUser, State(api): State<Arc<ApiState>>, Json(ups): Json<Vec<UpstreamConfig>>) -> ApiResult<StatusCode> {
     let fwd = FallbackForwarder::new(ups.clone(), UPSTREAM_TIMEOUT).map_err(|e| bad(text_of(&e)))?;
     api.app.db.upstreams_replace(ups).await?;
-    api.app.set_forwarder(Box::new(fwd));
+    crate::upstream::install(&api.app, Box::new(fwd)).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The DNS page: mode and each upstream's average time.
+pub async fn upstreams_status(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Value>> {
+    let fastest = crate::upstream::fastest_setting(&api.app.db).await;
+    Ok(Json(json!({ "fastest": fastest, "upstreams": api.app.forwarder.load().stats() })))
+}
+
+#[derive(Deserialize)]
+pub struct UpstreamMode {
+    fastest: bool,
+}
+
+pub async fn upstreams_mode(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Json<UpstreamMode>) -> ApiResult<StatusCode> {
+    api.app.db.setting_set(crate::upstream::FASTEST_KEY, &b.fastest).await?;
+    api.app.forwarder.load().set_fastest(b.fastest);
     Ok(StatusCode::NO_CONTENT)
 }
 

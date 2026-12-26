@@ -40,7 +40,7 @@ Aponte o DNS do roteador para o computador ou servidor onde o Hush roda. Todos o
 - **Realtime:** cada consulta na hora, com o motivo de cada bloqueio e filtro por aparelho, domínio ou só bloqueadas.
 - **Dashboard:** consultas, bloqueios, gráfico por hora, aparelhos e domínios mais ativos.
 - **Uso por aparelho**, histórico guardado por 30 dias (dá para mudar ou limpar).
-- **DNS de saída** comum, HTTPS (DoH) ou TLS (DoT), com reserva se o primeiro cair. O padrão é o Cloudflare com filtro de malware, por DoH.
+- **DNS de saída** comum, HTTPS (DoH) ou TLS (DoT), cada consulta vai para o que está respondendo mais rápido (medido a cada minuto), ou para o primeiro da lista, se preferir. Se um cair, o próximo responde na hora. O padrão é o Cloudflare com filtro de malware, por DoH.
 - **Backup** de tudo em um arquivo, e restauração.
 - **Idioma:** português, inglês ou espanhol, em **Configurações > Geral**. Vale para todo mundo que usa o painel.
 

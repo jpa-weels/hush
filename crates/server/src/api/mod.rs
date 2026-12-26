@@ -161,6 +161,8 @@ pub fn router(api: Arc<ApiState>) -> Router {
         .route("/api/rules/{id}", delete(config_routes::rule_delete))
         .route("/api/upstreams", get(config_routes::upstreams).put(config_routes::upstreams_put))
         .route("/api/upstreams/test", post(config_routes::upstream_test))
+        .route("/api/upstreams/status", get(config_routes::upstreams_status))
+        .route("/api/upstreams/mode", put(config_routes::upstreams_mode))
         .route("/api/upstreams/presets", get(config_routes::upstream_presets))
         .route("/api/clients", get(config_routes::clients))
         .route("/api/clients/prune", post(config_routes::clients_prune))

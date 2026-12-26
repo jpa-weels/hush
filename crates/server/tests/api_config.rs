@@ -246,3 +246,36 @@ async fn client_delete_and_prune_require_login() {
     assert_eq!(a.call(Method::DELETE, "/api/clients/192.168.0.6", None).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(a.call(Method::POST, "/api/clients/prune", None).await.0, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn upstreams_use_the_fastest_unless_set_to_keep_the_order() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    let answers: support::Responder = Arc::new(|_q| vec![support::a("example.com.", [1, 2, 3, 4], 300)]);
+    let (slow, _) = support::spawn_slow_dns(answers.clone(), Duration::from_millis(120)).await;
+    let (fast, _) = support::spawn_fake_dns(answers).await;
+    let mut a = api().await;
+    a.login().await;
+    let (_, v, _) = a.call(Method::GET, "/api/upstreams/status", None).await;
+    assert_eq!(v["fastest"], true, "padrão: usar o mais rápido");
+
+    let ups = json!([{"name": "lento", "kind": "udp", "addr": slow.to_string()}, {"name": "rápido", "kind": "udp", "addr": fast.to_string()}]);
+    assert_eq!(a.call(Method::PUT, "/api/upstreams", Some(ups)).await.0, StatusCode::NO_CONTENT);
+    let in_use = |v: &Value| v["upstreams"].as_array().unwrap().iter().find(|u| u["in_use"] == true).map(|u| u["name"].clone());
+    // saving measures both right away
+    let mut v = Value::Null;
+    for _ in 0..40 {
+        v = a.call(Method::GET, "/api/upstreams/status", None).await.1;
+        if v["upstreams"].as_array().unwrap().iter().all(|u| u["ms"].is_number()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(in_use(&v), Some(json!("rápido")), "{v}");
+
+    assert_eq!(a.call(Method::PUT, "/api/upstreams/mode", Some(json!({"fastest": false}))).await.0, StatusCode::NO_CONTENT);
+    let (_, v, _) = a.call(Method::GET, "/api/upstreams/status", None).await;
+    assert_eq!(v["fastest"], false);
+    assert_eq!(in_use(&v), Some(json!("lento")), "na ordem da lista");
+    assert_eq!(a.api.app.db.setting_get::<bool>("upstream_fastest").await.unwrap(), Some(false), "fica guardado");
+}

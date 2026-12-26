@@ -70,6 +70,11 @@ pub async fn start() -> anyhow::Result<Running> {
     let forwarder = FallbackForwarder::new(db.upstreams_all().await?, UPSTREAM_TIMEOUT)?;
     let log = LogWriter::spawn(db.clone(), 50_000);
     let state = Arc::new(AppState::new(db, Box::new(forwarder), settings, log, config.data_dir.clone()));
+    // the saved mode, a first measure of every upstream, then one a minute
+    state.forwarder.load().set_fastest(addns::upstream::fastest_setting(&state.db).await);
+    let first = state.forwarder.load_full();
+    tokio::spawn(async move { first.probe_all().await });
+    addns::upstream::spawn_prober(state.clone());
 
     addns::ai::load(&state).await?;
     addns::updater::rebuild_engine(&state).await?;

@@ -42,7 +42,7 @@ The panel speaks English, Portuguese and Spanish.
 - **Realtime:** every query as it happens, with the reason for each block and filters by device, domain or blocked only.
 - **Dashboard:** queries, blocks, hourly chart, most active devices and domains.
 - **Usage by device**, history kept for 30 days (you can change or clear it).
-- **Upstream DNS** plain, HTTPS (DoH) or TLS (DoT), with fallback if the first one goes down. The default is Cloudflare with malware filtering, over DoH.
+- **Upstream DNS** plain, HTTPS (DoH) or TLS (DoT), each query goes to the one answering fastest (measured every minute), or to the first on the list if you prefer. If one goes down, the next answers right away. The default is Cloudflare with malware filtering, over DoH.
 - **Backup** of everything in one file, and restore.
 - **Language:** English, Portuguese or Spanish, in **Settings > General**. It applies to everyone who uses the panel.
 

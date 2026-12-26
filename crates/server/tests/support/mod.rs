@@ -25,7 +25,12 @@ pub fn cname(name: &str, target: &str, ttl: u32) -> Record {
 
 /// Starts a fake DNS server; returns its address and a counter of queries served.
 pub async fn spawn_fake_dns(responder: Responder) -> (SocketAddr, Arc<AtomicUsize>) {
-    let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    spawn_slow_dns(responder, std::time::Duration::ZERO).await
+}
+
+/// A fake DNS server that waits `delay` before each answer.
+pub async fn spawn_slow_dns(responder: Responder, delay: std::time::Duration) -> (SocketAddr, Arc<AtomicUsize>) {
+    let sock = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let addr = sock.local_addr().unwrap();
     let count = Arc::new(AtomicUsize::new(0));
     let c = count.clone();
@@ -44,7 +49,12 @@ pub async fn spawn_fake_dns(responder: Responder) -> (SocketAddr, Arc<AtomicUsiz
                     resp.add_answer(r);
                 }
             }
-            let _ = sock.send_to(&resp.to_vec().unwrap(), peer).await;
+            let bytes = resp.to_vec().unwrap();
+            let sock = sock.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(delay).await;
+                let _ = sock.send_to(&bytes, peer).await;
+            });
         }
     });
     (addr, count)
