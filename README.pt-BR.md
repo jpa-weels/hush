@@ -21,9 +21,10 @@ Aponte o DNS do roteador para o computador ou servidor onde o Hush roda. Todos o
 
 **Bloqueio**
 - **Listas de bloqueio** atualizadas sozinhas todo dia:
-  - Já vêm ligadas: AdGuard DNS filter, ph00lt0 Blocklist, HaGeZi Pro, HaGeZi Popupads e HaGeZi Bypass (impede que burlem o DNS).
-  - Vêm desligadas: HaGeZi Rastreadores Windows, Amazon e Apple, e HaGeZi NSFW (conteúdo adulto).
+  - Já vem ligada: HaGeZi Pro.
+  - Prontas para ligar: AdGuard DNS filter, ph00lt0 Blocklist, HaGeZi Popupads, HaGeZi Bypass (impede que burlem o DNS), HaGeZi Rastreadores Windows, Amazon e Apple, e HaGeZi NSFW (conteúdo adulto).
   - Dá para adicionar qualquer lista por endereço.
+  - Cada lista mostra quantos sites ela põe em uso. A primeira ligada conta tudo o que tem; cada próxima conta só o que acrescenta.
 - **Regras:** bloqueie ou libere um domínio na mão. Uma regra sua sempre vale mais que as listas.
 - **Automático:** acha domínios com cara de anúncio e rastreadores disfarçados (CNAME). Opcionalmente, pede uma segunda opinião a uma IA (chave da OpenAI). A chave fica só no servidor.
 - **Sites:** digite "youtube" e veja todos os domínios que os aparelhos usaram ao abrir o site, com bloqueio em um clique. Também dá para gravar enquanto você navega.

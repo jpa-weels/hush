@@ -117,6 +117,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// Serializes engine rebuilds so a slower, older rebuild never overwrites a newer one.
     pub rebuild_lock: tokio::sync::Mutex<()>,
+    /// Per list, how many domains it puts in use (Listas page). Set at each rebuild.
+    pub list_in_use: ArcSwap<HashMap<addns_core::engine::ListId, usize>>,
     /// OpenAI review of what the Automático flags.
     pub ai: crate::ai::Ai,
     /// Language of the install (Configurações > Geral).
@@ -154,6 +156,7 @@ impl AppState {
             metrics: Metrics::default(),
             data_dir,
             rebuild_lock: tokio::sync::Mutex::new(()),
+            list_in_use: ArcSwap::from_pointee(HashMap::new()),
             ai: crate::ai::Ai::default(),
             lang: crate::i18n::LangCell::default(),
             paused_until_ms: std::sync::atomic::AtomicI64::new(0),

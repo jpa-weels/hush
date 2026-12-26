@@ -32,8 +32,14 @@ fn not_found() -> ApiError {
 
 // ---- lists ----
 
+/// Adds how many domains each list puts in use, from the last engine rebuild.
+fn with_in_use(api: &ApiState, mut row: ListRow) -> ListRow {
+    row.in_use = api.app.list_in_use.load().get(&row.id).copied();
+    row
+}
+
 pub async fn lists(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<ListRow>>> {
-    Ok(Json(api.app.db.lists_all().await?))
+    Ok(Json(api.app.db.lists_all().await?.into_iter().map(|r| with_in_use(&api, r)).collect()))
 }
 
 #[derive(Deserialize)]
@@ -56,7 +62,7 @@ pub async fn list_add(_: AuthUser, State(api): State<Arc<ApiState>>, Json(b): Js
         rebuild_engine(&api.app).await?;
     }
     let row = api.app.db.list_get(id).await?.ok_or_else(not_found)?;
-    Ok((StatusCode::CREATED, Json(row)))
+    Ok((StatusCode::CREATED, Json(with_in_use(&api, row))))
 }
 
 #[derive(Deserialize)]
@@ -89,12 +95,12 @@ pub async fn list_update(_: AuthUser, State(api): State<Arc<ApiState>>, Path(id)
     if r.is_ok() {
         rebuild_engine(&api.app).await?;
     }
-    Ok(Json(api.app.db.list_get(id).await?.ok_or_else(not_found)?))
+    Ok(Json(with_in_use(&api, api.app.db.list_get(id).await?.ok_or_else(not_found)?)))
 }
 
 pub async fn lists_update_all(_: AuthUser, State(api): State<Arc<ApiState>>) -> ApiResult<Json<Vec<ListRow>>> {
     update_all(&api.app).await;
-    Ok(Json(api.app.db.lists_all().await?))
+    Ok(Json(api.app.db.lists_all().await?.into_iter().map(|r| with_in_use(&api, r)).collect()))
 }
 
 // ---- rules ----

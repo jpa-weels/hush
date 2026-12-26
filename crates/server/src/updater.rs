@@ -9,7 +9,7 @@ use crate::i18n::Text;
 use crate::state::AppState;
 use crate::tx;
 use addns_core::engine::{Engine, EngineInput, ListId};
-use addns_core::lists::parse_list;
+use addns_core::lists::{in_use, parse_list};
 
 const MAX_BYTES: usize = 50 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
@@ -31,25 +31,40 @@ pub async fn rebuild_engine(state: &AppState) -> anyhow::Result<()> {
     let category_by_client: Vec<_> = now.devices.iter().map(|(ip, set)| (ip.clone(), crate::categories::engine_input(set, lang))).collect();
     let rewrite = crate::categories::rewrite_input(&now.network);
     let rewrite_by_client: Vec<_> = now.devices.iter().map(|(ip, set)| (ip.clone(), crate::categories::rewrite_input(set))).collect();
-    let paths: Vec<(ListId, PathBuf)> = lists.iter().filter(|l| l.enabled).map(|l| (l.id, list_path(state, l.id))).collect();
-    let engine = tokio::task::spawn_blocking(move || {
+    // Enabled lists in the order they were turned on (each domain counts for the first one),
+    // then the disabled ones.
+    let order = state.db.lists_enabled_order().await?;
+    let mut paths: Vec<(ListId, bool, PathBuf)> = order.iter().map(|id| (*id, true, list_path(state, *id))).collect();
+    paths.extend(lists.iter().filter(|l| !order.contains(&l.id)).map(|l| (l.id, false, list_path(state, l.id))));
+    let (engine, counts) = tokio::task::spawn_blocking(move || {
         let mut input = EngineInput { auto, auto_ignore, category_block, category_by_client, rewrite, rewrite_by_client, ..Default::default() };
-        for (id, path) in paths {
+        let mut disabled = Vec::new();
+        for (id, enabled, path) in paths {
             if let Ok(text) = std::fs::read_to_string(&path) {
-                input.lists.push((id, parse_list(&text)));
+                let parsed = parse_list(&text);
+                if enabled {
+                    input.lists.push((id, parsed));
+                } else {
+                    disabled.push((id, parsed));
+                }
             }
         }
+        let on: Vec<_> = input.lists.iter().map(|(id, l)| (*id, l)).collect();
+        let off: Vec<_> = disabled.iter().map(|(id, l)| (*id, l)).collect();
+        let counts = in_use(&on, &off);
+        drop(disabled);
         for r in rules {
             match r.kind {
                 RuleKind::Block => input.manual_block.push(r.domain),
                 RuleKind::Allow => input.manual_allow.push(r.domain),
             }
         }
-        Engine::build(input)
+        (Engine::build(input), counts)
     })
     .await?;
     tracing::info!("regras carregadas: {}", engine.rule_count());
     state.engine.store(Arc::new(engine));
+    state.list_in_use.store(Arc::new(counts));
     Ok(())
 }
 

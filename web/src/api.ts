@@ -66,7 +66,7 @@ export interface LogRow {
   cached: boolean
 }
 export interface LiveEvent extends Omit<LogRow, 'client_name'> {}
-export interface ListRow { id: number; name: string; url: string; enabled: boolean; rule_count: number; last_updated: number | null; last_error: string | null }
+export interface ListRow { id: number; name: string; url: string; enabled: boolean; rule_count: number; last_updated: number | null; last_error: string | null; in_use: number | null }
 export interface Rule { id: number; kind: 'block' | 'allow'; domain: string; created: number }
 export type UpstreamKind = 'udp' | 'doh' | 'dot'
 export interface Upstream { name: string; kind: UpstreamKind; addr: string }

@@ -51,6 +51,9 @@ pub struct ListRow {
     pub rule_count: i64,
     pub last_updated: Option<i64>,
     pub last_error: Option<String>,
+    /// Domains this list puts in use, counted in the order the lists were turned on
+    /// (filled by the API from the last rebuild).
+    pub in_use: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -83,6 +86,7 @@ impl Db {
                     rule_count: r.get(4)?,
                     last_updated: r.get(5)?,
                     last_error: r.get(6)?,
+                    in_use: None,
                 })
             })?;
             rows.collect()
@@ -97,14 +101,48 @@ impl Db {
     pub async fn list_insert(&self, name: &str, url: &str) -> anyhow::Result<ListId> {
         let (name, url) = (name.to_string(), url.to_string());
         self.call(move |c| {
-            c.execute("INSERT INTO lists (name, url, enabled) VALUES (?1, ?2, 1)", params![name, url])?;
-            Ok(c.last_insert_rowid())
+            let tx = c.transaction()?;
+            tx.execute("INSERT INTO lists (name, url, enabled) VALUES (?1, ?2, 1)", params![name, url])?;
+            let id = tx.last_insert_rowid();
+            tx.execute("INSERT OR REPLACE INTO list_enabled_at (id, ts) VALUES (?1, ?2)", params![id, now_ms()])?;
+            tx.commit()?;
+            Ok(id)
         })
         .await
     }
 
     pub async fn list_set_enabled(&self, id: ListId, enabled: bool) -> anyhow::Result<bool> {
-        self.call(move |c| Ok(c.execute("UPDATE lists SET enabled = ?2 WHERE id = ?1", params![id, enabled])? > 0)).await
+        self.call(move |c| {
+            let tx = c.transaction()?;
+            if enabled {
+                // Turned on now goes last; one that is already on keeps its place.
+                tx.execute(
+                    "INSERT INTO list_enabled_at (id, ts) SELECT id, ?2 FROM lists WHERE id = ?1 AND enabled = 0
+                     ON CONFLICT(id) DO UPDATE SET ts = excluded.ts",
+                    params![id, now_ms()],
+                )?;
+                tx.execute("INSERT OR IGNORE INTO list_enabled_at (id, ts) SELECT id, ?2 FROM lists WHERE id = ?1", params![id, now_ms()])?;
+            } else {
+                tx.execute("DELETE FROM list_enabled_at WHERE id = ?1", [id])?;
+            }
+            let changed = tx.execute("UPDATE lists SET enabled = ?2 WHERE id = ?1", params![id, enabled])? > 0;
+            tx.commit()?;
+            Ok(changed)
+        })
+        .await
+    }
+
+    /// Ids of the enabled lists, in the order they were turned on.
+    pub async fn lists_enabled_order(&self) -> anyhow::Result<Vec<ListId>> {
+        self.call(|c| {
+            let mut st = c.prepare(
+                "SELECT l.id FROM lists l LEFT JOIN list_enabled_at e ON e.id = l.id
+                 WHERE l.enabled = 1 ORDER BY e.ts IS NULL, e.ts, l.position, l.id",
+            )?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            rows.collect()
+        })
+        .await
     }
 
     /// `error = None` marks a successful update (rule_count and last_updated set).
@@ -123,7 +161,11 @@ impl Db {
     }
 
     pub async fn list_delete(&self, id: ListId) -> anyhow::Result<bool> {
-        self.call(move |c| Ok(c.execute("DELETE FROM lists WHERE id = ?1", [id])? > 0)).await
+        self.call(move |c| {
+            c.execute("DELETE FROM list_enabled_at WHERE id = ?1", [id])?;
+            Ok(c.execute("DELETE FROM lists WHERE id = ?1", [id])? > 0)
+        })
+        .await
     }
 
     pub async fn rules_all(&self) -> anyhow::Result<Vec<Rule>> {

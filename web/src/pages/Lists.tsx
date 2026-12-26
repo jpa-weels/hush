@@ -77,7 +77,14 @@ export function ListsPage() {
                     <div className="dim" style={{ fontSize: 12, wordBreak: 'break-all' }}>{l.url}</div>
                     {l.last_error && <div className="error-text" style={{ fontSize: 12, marginTop: 4 }}>{l.last_error}</div>}
                   </td>
-                  <td className="num">{l.rule_count ? fmtNum(l.rule_count) : '—'}</td>
+                  <td className="num">
+                    {l.rule_count ? fmtNum(l.rule_count) : '—'}
+                    {l.in_use != null && (
+                      <div className="dim" style={{ fontSize: 12, fontWeight: 400, marginTop: 2, whiteSpace: 'nowrap' }} title={l.enabled ? t('Sites que ela bloqueia e que nenhuma lista ligada antes dela já bloqueava', 'Sites it blocks that no list turned on before it already blocked', 'Sitios que bloquea y que ninguna lista activada antes ya bloqueaba') : t('Sites novos que ela bloquearia se você ligar', 'New sites it would block if you turn it on', 'Sitios nuevos que bloquearía si la activas')}>
+                        {l.enabled ? t(`${fmtNum(l.in_use)} em uso`, `${fmtNum(l.in_use)} in use`, `${fmtNum(l.in_use)} en uso`) : t(`+${fmtNum(l.in_use)} se ligar`, `+${fmtNum(l.in_use)} if on`, `+${fmtNum(l.in_use)} si la activas`)}
+                      </div>
+                    )}
+                  </td>
                   <td className="dim">{fmtAgo(l.last_updated)}</td>
                   <td className="actions">
                     <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>

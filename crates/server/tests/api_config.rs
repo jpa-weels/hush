@@ -76,6 +76,43 @@ async fn lists_crud_and_unreachable_url() {
 }
 
 #[tokio::test]
+async fn lists_count_what_they_put_in_use_in_the_order_turned_on() {
+    let mut a = api().await;
+    a.login().await;
+    let (_, v, _) = a.call(Method::GET, "/api/lists", None).await;
+    let rows = v.as_array().unwrap();
+    let id = |i: usize| rows[i]["id"].as_i64().unwrap();
+    assert_eq!(rows[0]["name"], "HaGeZi Pro");
+    assert_eq!(rows.iter().filter(|r| r["enabled"] == true).count(), 1, "instalação nova: só o HaGeZi Pro ligado");
+    let (pro, other, off) = (id(0), id(1), id(2));
+    let write = |id: i64, text: &str| {
+        let path = addns::updater::list_path(&a.api.app, id);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(pro, "||a.com^\n||shared.com^\n||a2.com^\n");
+    write(other, "||b.com^\n||shared.com^\n");
+    write(off, "||shared.com^\n||new.com^\n");
+    assert_eq!(a.call(Method::PATCH, &format!("/api/lists/{other}"), Some(json!({"enabled": true}))).await.0, StatusCode::NO_CONTENT);
+    let in_use = |v: &serde_json::Value, id: i64| v.as_array().unwrap().iter().find(|r| r["id"] == id).unwrap()["in_use"].clone();
+    let (_, v, _) = a.call(Method::GET, "/api/lists", None).await;
+    assert_eq!(in_use(&v, pro), 3, "ligada primeiro: tudo o que tem");
+    assert_eq!(in_use(&v, other), 1, "ligada depois: só o que trouxe de novo");
+    assert_eq!(in_use(&v, off), 1, "desligada: o que ela acrescentaria");
+    let missing = id(3);
+    assert!(in_use(&v, missing).is_null(), "lista sem arquivo baixado não tem número");
+    let (_, s, _) = a.call(Method::GET, "/api/stats/summary", None).await;
+    assert_eq!(s["rules_active"], 4, "a soma do que está em uso é o total da Dashboard");
+
+    // turning the Pro off and on again puts it after the other one
+    a.call(Method::PATCH, &format!("/api/lists/{pro}"), Some(json!({"enabled": false}))).await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    a.call(Method::PATCH, &format!("/api/lists/{pro}"), Some(json!({"enabled": true}))).await;
+    let (_, v, _) = a.call(Method::GET, "/api/lists", None).await;
+    assert_eq!((in_use(&v, other), in_use(&v, pro)), (json!(2), json!(2)));
+}
+
+#[tokio::test]
 async fn settings_roundtrip_and_clients() {
     let mut a = api().await;
     a.login().await;

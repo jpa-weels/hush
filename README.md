@@ -23,9 +23,10 @@ The panel speaks English, Portuguese and Spanish.
 
 **Blocking**
 - **Block lists** that update themselves every day:
-  - On by default: AdGuard DNS filter, ph00lt0 Blocklist, HaGeZi Pro, HaGeZi Popupads and HaGeZi Bypass (stops devices from getting around the DNS).
-  - Off by default: HaGeZi trackers for Windows, Amazon and Apple, and HaGeZi NSFW (adult content).
+  - On by default: HaGeZi Pro.
+  - Ready to turn on: AdGuard DNS filter, ph00lt0 Blocklist, HaGeZi Popupads, HaGeZi Bypass (stops devices from getting around the DNS), HaGeZi trackers for Windows, Amazon and Apple, and HaGeZi NSFW (adult content).
   - You can add any list by its address.
+  - Each list shows how many sites it puts in use. The first list turned on counts everything it has; each next one counts only what it adds.
 - **Rules:** block or allow a domain by hand. Your rule always wins over the lists.
 - **Automatic:** finds domains that look like ads, and trackers in disguise (CNAME). Optionally, it asks an AI for a second opinion (OpenAI key). The key stays on the server.
 - **Sites:** type "youtube" and see every domain the devices used when opening the site, with one-click blocking. You can also record while you browse.

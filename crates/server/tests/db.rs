@@ -51,11 +51,11 @@ async fn migrations_and_seed() {
 
 const HZ: &str = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/";
 const DEFAULT_LISTS: &[(&str, &str, bool)] = &[
-    ("AdGuard DNS filter", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt", true),
-    ("ph00lt0 Blocklist", PH00LT0, true),
     ("HaGeZi Pro", PRO, true),
-    ("HaGeZi Popupads", POPUP, true),
-    ("HaGeZi Bypass (Impede que burlem DNS!)", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/doh-vpn-proxy-bypass.txt", true),
+    ("AdGuard DNS filter", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt", false),
+    ("ph00lt0 Blocklist", PH00LT0, false),
+    ("HaGeZi Popupads", POPUP, false),
+    ("HaGeZi Bypass (Impede que burlem DNS!)", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/doh-vpn-proxy-bypass.txt", false),
     ("HaGeZi Rastreadores Windows", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.winoffice.txt", false),
     ("HaGeZi Rastreadores Amazon", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.amazon.txt", false),
     ("HaGeZi Rastreadores Apple", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.apple.txt", false),
@@ -85,6 +85,7 @@ async fn existing_install_gets_new_default_lists_in_order() {
                  ('HaGeZi Pop-up Ads', '{POPUP}', 0),
                  ('ph00lt0 blocklist', '{PH00LT0}', 1),
                  ('HaGeZi NSFW (conteúdo adulto)', '{HZ}nsfw.txt', 1);
+             INSERT INTO users (username, pw_hash) VALUES ('admin', 'x');
              PRAGMA user_version = 8;"
         ))
         .unwrap();
@@ -92,8 +93,10 @@ async fn existing_install_gets_new_default_lists_in_order() {
     let db = Db::open(&p).await.unwrap();
     let lists: Vec<_> = db.lists_all().await.unwrap().into_iter().map(|l| (l.name, l.url, l.enabled)).collect();
     let mut want: Vec<(String, String, bool)> = DEFAULT_LISTS.iter().map(|(n, u, e)| (n.to_string(), u.to_string(), *e)).collect();
-    want[3].2 = false; // Popupads stays off, as the user left it
-    want[8].2 = true; // NSFW stays on
+    // a list the user already had keeps its on/off; a default that joins comes as it did then
+    for (i, on) in [true, true, true, false, true, false, false, false, true].into_iter().enumerate() {
+        want[i].2 = on;
+    }
     want.push(("Minha lista".into(), "http://example.com/minha.txt".into(), true));
     assert_eq!(lists, want, "OISD e StevenBlack saem, as novas entram na ordem e a do usuário vai para o fim");
 
@@ -115,7 +118,7 @@ async fn existing_install_gets_new_lists_once() {
         let db = Db::open(&p).await.unwrap();
         let raw = db.raw();
         let c = raw.lock().unwrap();
-        c.execute_batch("DELETE FROM lists WHERE id > 3; PRAGMA user_version = 1;").unwrap();
+        c.execute_batch("DELETE FROM lists WHERE id > 3; INSERT INTO users (username, pw_hash) VALUES ('admin', 'x'); PRAGMA user_version = 1;").unwrap();
         c.execute("INSERT INTO lists (name, url, enabled) VALUES ('minha', ?1, 0)", [PRO]).unwrap();
     }
     let db = Db::open(&p).await.unwrap();
@@ -222,7 +225,7 @@ async fn database_from_tor_branch_still_gets_client_hidden() {
     let db = Db::open(&path).await.unwrap();
     db.client_hide("192.168.0.6").await.unwrap();
     let v: i64 = db.call(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).await.unwrap();
-    assert_eq!(v, 12, "chega à última versão");
+    assert_eq!(v, 13, "chega à última versão");
 }
 
 fn doh_defaults() -> Vec<(String, addns::upstream::UpstreamKind, String)> {
@@ -303,4 +306,39 @@ async fn an_existing_install_stays_in_portuguese() {
 async fn a_new_install_gets_no_language() {
     let (_dir, db) = open().await;
     assert_eq!(db.setting_get::<String>("language").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn an_existing_install_keeps_its_lists_on_and_gets_pro_first() {
+    let (dir, db) = open().await;
+    db.call(|c| c.execute_batch("INSERT INTO users (username, pw_hash) VALUES ('admin', 'x'); UPDATE lists SET enabled = 1 WHERE url NOT LIKE '%nsfw%' AND url NOT LIKE '%native.%';")).await.unwrap();
+    let db = reopen_at(&dir, db, 12).await;
+    let lists = db.lists_all().await.unwrap();
+    assert_eq!(lists[0].url, PRO, "o HaGeZi Pro vai para o topo");
+    let on: Vec<_> = lists.iter().filter(|l| l.enabled).map(|l| l.url.as_str()).collect();
+    assert_eq!(on.len(), 5, "nenhuma lista ligada é desligada");
+    let order = db.lists_enabled_order().await.unwrap();
+    assert_eq!(order.first(), Some(&lists[0].id), "o Pro conta primeiro");
+    assert_eq!(order, lists.iter().filter(|l| l.enabled).map(|l| l.id).collect::<Vec<_>>(), "as já ligadas seguem a ordem da tabela");
+}
+
+#[tokio::test]
+async fn lists_count_in_the_order_they_were_turned_on() {
+    let (_d, db) = open().await;
+    let lists = db.lists_all().await.unwrap();
+    let (pro, adguard, ph) = (lists[0].id, lists[1].id, lists[2].id);
+    db.list_set_enabled(ph, true).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    db.list_set_enabled(adguard, true).await.unwrap();
+    assert_eq!(db.lists_enabled_order().await.unwrap(), vec![pro, ph, adguard]);
+    // turning on again what is already on keeps its place (backup restore does this)
+    db.list_set_enabled(ph, true).await.unwrap();
+    assert_eq!(db.lists_enabled_order().await.unwrap(), vec![pro, ph, adguard]);
+    // off and on again goes to the end
+    db.list_set_enabled(pro, false).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    db.list_set_enabled(pro, true).await.unwrap();
+    assert_eq!(db.lists_enabled_order().await.unwrap(), vec![ph, adguard, pro]);
+    let added = db.list_insert("Minha", "http://example.com/m.txt").await.unwrap();
+    assert_eq!(db.lists_enabled_order().await.unwrap().last(), Some(&added), "lista nova entra ligada, por último");
 }

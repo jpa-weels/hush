@@ -178,6 +178,15 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 INSERT INTO settings (key, value)
 SELECT 'language', '"pt"'
 WHERE EXISTS (SELECT 1 FROM users) AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'language');
+"#, r#"
+-- 13: lists count their domains in the order they were turned on (Listas page, "em uso").
+-- HaGeZi Pro goes to the top. A new install (no account yet) starts with only HaGeZi Pro on;
+-- an install that exists keeps its lists as they are, already on in the order of the table.
+CREATE TABLE IF NOT EXISTS list_enabled_at (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL);
+UPDATE lists SET position = 0 WHERE url = 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt';
+UPDATE lists SET enabled = (url = 'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt')
+WHERE NOT EXISTS (SELECT 1 FROM users);
+INSERT OR IGNORE INTO list_enabled_at (id, ts) SELECT id, position FROM lists WHERE enabled = 1;
 "#];
 
 impl Db {

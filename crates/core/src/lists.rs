@@ -1,6 +1,9 @@
 //! Blocklist parser (hosts, plain domains, DNS subset of adblock syntax).
 
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
+
+use crate::engine::ListId;
 
 use crate::domain::normalize;
 
@@ -95,6 +98,24 @@ fn parse_adblock(s: &str) -> Option<String> {
     plain_domain(domain)
 }
 
+/// Per list, how many blocked domains it puts in use. `enabled` comes in the order the
+/// lists were turned on: each domain counts for the first list that has it, so the first
+/// list gets everything it has and each later one only what it adds. A disabled list
+/// counts what it would add if turned on now. Repeats inside one list count once.
+pub fn in_use(enabled: &[(ListId, &ParsedList)], disabled: &[(ListId, &ParsedList)]) -> HashMap<ListId, usize> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut counts: HashMap<ListId, usize> = HashMap::new();
+    for (id, list) in enabled {
+        let added = list.block.iter().filter(|d| seen.insert(d.as_str())).count();
+        *counts.entry(*id).or_default() += added;
+    }
+    for (id, list) in disabled {
+        let new: HashSet<&str> = list.block.iter().map(|d| d.as_str()).filter(|d| !seen.contains(d)).collect();
+        counts.insert(*id, new.len());
+    }
+    counts
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,5 +147,30 @@ mod tests {
         let p = parse_list(":: v6.ads.com\r\n0.0.0.0 0.0.0.0\r\n");
         assert_eq!(p.block, vec!["v6.ads.com"]);
         assert_eq!(p.ignored, 0);
+    }
+
+    fn blocks(domains: &[&str]) -> ParsedList {
+        ParsedList { block: domains.iter().map(|s| s.to_string()).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn in_use_gives_each_domain_to_the_first_list_turned_on() {
+        let pro = blocks(&["a.com", "shared.com", "a2.com", "a.com"]);
+        let adguard = blocks(&["b.com", "shared.com", "a.com"]);
+        let off = blocks(&["shared.com", "b.com", "new.com", "new2.com", "new.com"]);
+        let counts = in_use(&[(1, &pro), (2, &adguard)], &[(3, &off)]);
+        assert_eq!(counts.get(&1), Some(&3), "a primeira fica com tudo o que tem; repetido na mesma lista conta uma vez");
+        assert_eq!(counts.get(&2), Some(&1), "a segunda só com o que trouxe de novo: b.com");
+        assert_eq!(counts.get(&3), Some(&2), "desligada: new.com e new2.com, o que ela acrescentaria");
+    }
+
+    #[test]
+    fn in_use_follows_the_order_given() {
+        let big = blocks(&["x.com", "y.com"]);
+        let small = blocks(&["x.com"]);
+        let first_big = in_use(&[(1, &big), (2, &small)], &[]);
+        assert_eq!((first_big[&1], first_big[&2]), (2, 0));
+        let first_small = in_use(&[(2, &small), (1, &big)], &[]);
+        assert_eq!((first_small[&1], first_small[&2]), (1, 1));
     }
 }

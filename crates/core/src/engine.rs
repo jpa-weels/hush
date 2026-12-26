@@ -119,12 +119,13 @@ impl Engine {
                 e.list_allow.insert(d, *id);
             }
             for d in &list.block {
+                // The first list with a domain keeps it, as on the Listas page ("em uso").
                 if !e.list_block.contains_exact(d) {
                     if let Some(r) = registrable(d) {
                         *e.neighbors.entry(r).or_default() += 1;
                     }
+                    e.list_block.insert(d, *id);
                 }
-                e.list_block.insert(d, *id);
             }
         }
         e
@@ -309,6 +310,14 @@ mod tests {
         i.manual_block.push("x.com".into());
         let d = Engine::build(i).decide("a.x.com");
         assert_eq!((d.action, d.reason), (Action::Block, Reason::ManualBlock));
+    }
+
+    #[test]
+    fn a_domain_in_two_lists_is_credited_to_the_first_one() {
+        let mut i = input();
+        i.lists = vec![(7, list(&["ads.com"], &[])), (3, list(&["ads.com"], &[]))];
+        let e = Engine::build(i);
+        assert_eq!(e.decide("ads.com").reason, Reason::List { list: 7 }, "o motivo é a lista que conta o domínio em uso");
     }
 
     #[test]
