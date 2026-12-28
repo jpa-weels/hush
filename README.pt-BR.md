@@ -277,3 +277,7 @@ O `release.sh` recusa publicar se houver mudança sem commit, se faltar o `Hush.
 - **Servidor:** `crates/server` (DNS, API, SQLite, painel embutido). O nome interno é `addns`.
 - **Painel:** `web/` (Vite + React). `npm run dev` em `web/` usa a API em `localhost:3000`.
 - **Testes:** `cargo test --workspace`. No Windows sem compilador C, use `./scripts/cargo-linux.sh test --workspace`, que roda dentro do Docker.
+
+## Licença
+
+MIT. Veja o arquivo [LICENSE](LICENSE).

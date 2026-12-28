@@ -279,3 +279,7 @@ To release a new version:
 - **Server:** `crates/server` (DNS, API, SQLite, embedded panel). The internal name is `addns`.
 - **Panel:** `web/` (Vite + React). `npm run dev` in `web/` uses the API at `localhost:3000`. Every text is written in the three languages side by side: `t('Salvar', 'Save', 'Guardar')`.
 - **Tests:** `cargo test --workspace`. On Windows without a C compiler, use `./scripts/cargo-linux.sh test --workspace`, which runs inside Docker.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
